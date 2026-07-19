@@ -1,0 +1,143 @@
+import type { PlenaryDocument } from "@plenary/core";
+
+/** Configuration for {@link createClient}. */
+export interface ClientConfig {
+  /** CMS origin, e.g. "https://cms.example.com". No trailing `/api/v1`. */
+  baseUrl: string;
+  /** Site to read from; sent as `?site_key=`. */
+  siteKey: string;
+  /** Public delivery API key; sent as the `X-API-KEY` header. */
+  apiKey: string;
+  /** Default locale, always sent as `?locale=` (per CONTENT_API.md). */
+  locale: string;
+  /** Optional fetch implementation (defaults to global `fetch`). */
+  fetch?: typeof fetch;
+}
+
+/** A content entry. `data` is generic so consumers can type their fields. */
+export interface Entry<TData = Record<string, unknown>> {
+  id: string;
+  site_key: string;
+  model_key: string;
+  slug: string | null;
+  locale: string | null;
+  title: string | null;
+  status: string;
+  published_at: string | null;
+  publish_at: string | null;
+  unpublish_at: string | null;
+  created_at: string;
+  updated_at: string;
+  data: TData;
+  /** Present only on page entries that carry a component tree. */
+  dom?: PlenaryDocument;
+}
+
+/** Comparison operators supported by `where:` and filter trees. */
+export interface WhereCondition {
+  $eq?: unknown;
+  $ne?: unknown;
+  $lt?: unknown;
+  $lte?: unknown;
+  $gt?: unknown;
+  $gte?: unknown;
+  /** Value is in the set. */
+  $in?: unknown[];
+  /** Value is not in the set. */
+  $nin?: unknown[];
+  /** Case-sensitive substring/pattern match. */
+  $like?: string;
+  /** Case-insensitive substring/pattern match. */
+  $ilike?: string;
+  /** Whether the value is null. */
+  $is_null?: boolean;
+}
+
+/**
+ * A flat `where:` map: field path → a bare value (shorthand for `$eq`) or a
+ * condition object. Field paths for user fields are prefixed `data.`; intrinsic
+ * properties (`slug`, `status`, …) are not. AND-combined by the server.
+ */
+export type Where = Record<string, unknown | WhereCondition>;
+
+/** A filter tree for the `filters` argument — supports `$and`/`$or` to any depth. */
+export interface FilterTree {
+  where: Record<string, unknown>;
+}
+
+export type SortDirection = "asc" | "desc";
+
+/** Sort spec: field path → direction. Applied left-to-right (insertion order). */
+export type Sort = Record<string, SortDirection>;
+
+/**
+ * Hydration spec: reference field path → `"*"` (all fields) or an explicit list
+ * of fields to expand.
+ */
+export type Hydrate = Record<string, "*" | string[]>;
+
+/** Options shared by every read. */
+export interface ReadOptions {
+  /** Override the client's default locale for this call. */
+  locale?: string;
+  /** Override the client's site for this call. */
+  siteKey?: string;
+  /** Expand reference fields. */
+  hydrate?: Hydrate;
+  /** Return only these fields. Mutually exclusive with `exclude`. */
+  include?: string[];
+  /** Omit these fields. Mutually exclusive with `include`. */
+  exclude?: string[];
+}
+
+/** Options for {@link PlenaryClient.listEntries}. */
+export interface ListOptions extends ReadOptions {
+  /** Flat AND filter. Mutually exclusive with `filters`. */
+  where?: Where;
+  /** Filter tree (for `$or`/`$and`). Mutually exclusive with `where`. */
+  filters?: FilterTree;
+  sort?: Sort;
+  /** Max results (server default 100, max 500). */
+  limit?: number;
+  offset?: number;
+  /** Ask for the total match count, surfaced as `total`. */
+  count?: boolean;
+}
+
+/** Result of a list read. `total` is present only when `count: true` was set. */
+export interface ListResult<TData = Record<string, unknown>> {
+  items: Entry<TData>[];
+  total?: number;
+}
+
+/** Acknowledgement returned by {@link PlenaryClient.submitForm}. */
+export interface FormSubmitResult {
+  ok: boolean;
+  id?: string;
+}
+
+/** One generated image variant. `url` is empty until the variant is ready. */
+export interface MediaVariant {
+  status: string;
+  url?: string;
+}
+
+/**
+ * A media item's detail, from `GET /api/v1/media/{media_id}`. URLs are
+ * installation-relative paths (e.g. `/media/{id}/original.png`).
+ */
+export interface MediaDetail {
+  media_id: string;
+  media_type: string;
+  mime_type: string;
+  file_name: string;
+  caption: string;
+  description: string;
+  original_url: string;
+  thumb_status?: string;
+  thumb_url?: string;
+  width?: number;
+  height?: number;
+  aspect_ratio?: number;
+  variants?: Record<string, MediaVariant>;
+}

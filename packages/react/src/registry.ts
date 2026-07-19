@@ -1,0 +1,119 @@
+import type { ComponentRegistration, ManifestComponent } from "@plenary/core";
+import type { PlenaryComponent, RegisteredComponent } from "./types.js";
+import { Box } from "./components/Box.js";
+import { Section } from "./components/Section.js";
+import { Text } from "./components/Text.js";
+import { Image } from "./components/Image.js";
+
+/** The four primitives, pre-registered so they behave like any custom component. */
+const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistration }[] = [
+  {
+    component: Box,
+    registration: {
+      key: "box",
+      label: "Box",
+      category: "Layout",
+      props: [{ key: "className", type: "text" }],
+      slots: [{ name: "children", label: "Content" }],
+    },
+  },
+  {
+    component: Section,
+    registration: {
+      key: "section",
+      label: "Section",
+      category: "Layout",
+      // Column slots ("0"…"n-1") are dynamic, driven by `columns`, and managed
+      // by the built-in — so they are not declared statically here.
+      props: [
+        { key: "columns", type: "number", defaultValue: 1 },
+        { key: "gap", type: "number", defaultValue: 16 },
+        { key: "className", type: "text" },
+      ],
+    },
+  },
+  {
+    component: Text,
+    registration: {
+      key: "text",
+      label: "Text",
+      category: "Content",
+      props: [
+        { key: "content", type: "text" },
+        {
+          key: "as",
+          type: "select",
+          defaultValue: "p",
+          settings: { options: ["p", "h1", "h2", "h3", "h4", "h5", "h6", "span", "code"] },
+        },
+      ],
+    },
+  },
+  {
+    component: Image,
+    registration: {
+      key: "image",
+      label: "Image",
+      category: "Content",
+      props: [
+        { key: "media", type: "image" },
+        { key: "alt", type: "text" },
+        { key: "variant", type: "text" },
+      ],
+    },
+  },
+];
+
+/**
+ * The module-singleton component registry. Because it is a shared module, both
+ * the render path (SSR + client) and the preview bridge see the same
+ * registrations — the site's registry file is imported wherever either is used.
+ */
+export class Registry {
+  private components = new Map<string, RegisteredComponent>();
+
+  constructor() {
+    for (const b of BUILTINS) this.register(b.component, b.registration);
+  }
+
+  /** Register a component (built-in or custom) under its registration key. */
+  register(component: PlenaryComponent, registration: ComponentRegistration): this {
+    this.components.set(registration.key, { component, registration });
+    return this;
+  }
+
+  get(key: string): RegisteredComponent | undefined {
+    return this.components.get(key);
+  }
+
+  all(): RegisteredComponent[] {
+    return [...this.components.values()];
+  }
+
+  /** The full component manifest announced to the console over the bridge. */
+  manifest(): ManifestComponent[] {
+    return this.all().map(({ registration: r }) => ({
+      name: r.key,
+      label: r.label,
+      icon: r.icon,
+      props: r.props ?? [],
+      slots: r.slots ?? [],
+      category: r.category,
+    }));
+  }
+}
+
+export const registry = new Registry();
+
+/** Register a component so the dom tree may reference it by key. */
+export function register(component: PlenaryComponent, registration: ComponentRegistration): Registry {
+  return registry.register(component, registration);
+}
+
+/** Namespace mirroring the design brief's `Plenary.register(...)` surface. */
+export const Plenary = { register };
+
+/** The manifest of every registered component (built-ins + custom). */
+export function getManifest(): ManifestComponent[] {
+  return registry.manifest();
+}

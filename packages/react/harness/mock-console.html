@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plenary — Mock Console (bridge harness)</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 0; display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
+      aside { border-right: 1px solid #e4e4e7; padding: 16px; overflow: auto; }
+      main { display: flex; flex-direction: column; }
+      iframe { flex: 1; border: 0; width: 100%; }
+      h1 { font-size: 15px; margin: 0 0 12px; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #71717a; margin: 16px 0 6px; }
+      input, button { font: inherit; }
+      input[type="url"] { width: 100%; box-sizing: border-box; padding: 6px 8px; margin-bottom: 8px; }
+      button { padding: 6px 10px; margin: 0 6px 6px 0; cursor: pointer; }
+      ul { margin: 0; padding-left: 18px; }
+      #log { font: 12px/1.5 ui-monospace, monospace; background: #18181b; color: #e4e4e7; padding: 10px; border-radius: 6px; height: 220px; overflow: auto; white-space: pre-wrap; }
+      .muted { color: #a1a1aa; }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>Mock Console → Plenary bridge</h1>
+      <p class="muted">
+        This page speaks the console half of the preview protocol. Point it at a page that mounts
+        <code>&lt;PlenaryBridge editorOrigins=[this page's origin]&gt;</code>.
+      </p>
+
+      <label>Preview URL
+        <input id="url" type="url" placeholder="https://your-site.example/site/preview" />
+      </label>
+      <button id="load">Load iframe</button>
+
+      <h2>Palette (from manifest)</h2>
+      <ul id="palette"><li class="muted">— waiting for manifest —</li></ul>
+
+      <h2>Actions</h2>
+      <button id="send-render">Send render</button>
+      <button id="patch">Patch selected → "Patched!"</button>
+      <button id="highlight">Highlight selected</button>
+
+      <h2>Log</h2>
+      <div id="log"></div>
+    </aside>
+
+    <main><iframe id="preview" title="preview"></iframe></main>
+
+    <script>
+      const PROTOCOL_VERSION = 1;
+      const $ = (id) => document.getElementById(id);
+      const iframe = $("preview");
+      let iframeOrigin = null; // the only origin we trust messages from / post to
+      let selectedNodeId = null;
+
+      function log(dir, type, extra) {
+        const line = `${dir} ${type}${extra ? "  " + JSON.stringify(extra) : ""}`;
+        $("log").textContent += line + "\n";
+        $("log").scrollTop = $("log").scrollHeight;
+      }
+
+      function send(type, payload) {
+        if (!iframeOrigin || !iframe.contentWindow) return;
+        iframe.contentWindow.postMessage({ plenary: true, v: PROTOCOL_VERSION, type, payload }, iframeOrigin);
+        log("→", type, payload);
+      }
+
+      // A sample draft: the 3-column Section example plus a heading.
+      const sampleDoc = {
+        version: 1,
+        root: [
+          { id: "title", component: "text", props: { content: "Live preview draft", as: "h1" } },
+          {
+            id: "sec",
+            component: "section",
+            props: { columns: 3, gap: 16 },
+            slots: {
+              "0": [{ id: "c0", component: "box", props: {}, slots: { children: [{ id: "t0", component: "text", props: { content: "One", as: "h2" } }] } }],
+              "1": [{ id: "c1", component: "box", props: {}, slots: { children: [{ id: "t1", component: "text", props: { content: "Two", as: "h2" } }] } }],
+              "2": [{ id: "c2", component: "box", props: {}, slots: { children: [{ id: "t2", component: "text", props: { content: "Three", as: "h2" } }] } }],
+            },
+          },
+        ],
+      };
+
+      function loadIframe() {
+        const url = $("url").value.trim();
+        if (!url) return;
+        iframeOrigin = new URL(url, location.href).origin;
+        iframe.src = url;
+        log("·", "loading", { origin: iframeOrigin });
+      }
+
+      $("load").addEventListener("click", loadIframe);
+      $("send-render").addEventListener("click", () => send("render", { data: {}, dom: sampleDoc, locale: "en-us" }));
+      $("patch").addEventListener("click", () => {
+        if (selectedNodeId) send("patch", { nodeId: selectedNodeId, props: { content: "Patched!" } });
+      });
+      $("highlight").addEventListener("click", () => send("highlight", { nodeId: selectedNodeId }));
+
+      window.addEventListener("message", (e) => {
+        if (e.origin !== iframeOrigin) return; // trust only the iframe's origin
+        const msg = e.data;
+        if (!msg || msg.plenary !== true) return;
+        log("←", msg.type, msg.payload);
+
+        switch (msg.type) {
+          case "hello":
+            // Verify protocol version, then ack with context.
+            send("init", { entryId: "demo-entry", modelKey: "page", editorOrigin: location.origin });
+            break;
+          case "manifest":
+            $("palette").innerHTML = "";
+            for (const c of msg.payload.components) {
+              const li = document.createElement("li");
+              li.textContent = `${c.label} (${c.name})`;
+              $("palette").appendChild(li);
+            }
+            // Push an initial draft once the palette is known.
+            send("render", { data: {}, dom: sampleDoc, locale: "en-us" });
+            break;
+          case "select":
+            selectedNodeId = msg.payload.nodeId;
+            send("highlight", { nodeId: selectedNodeId }); // echo a highlight back
+            break;
+        }
+      });
+    </script>
+  </body>
+</html>

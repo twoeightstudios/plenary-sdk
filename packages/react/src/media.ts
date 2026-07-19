@@ -1,0 +1,109 @@
+import type { PlenaryClient, MediaDetail } from "@plenary/client";
+
+/** The raw value an `image`/`file` prop holds in the dom: a media pointer. */
+export interface MediaValue {
+  media_id?: string;
+  alt?: string;
+  caption?: string;
+  /** Present when the value was already resolved (carries a URL). */
+  url?: string;
+  variants?: Record<string, string>;
+  width?: number;
+  height?: number;
+}
+
+/** The shape a component sees after resolution. `url` is `""` when unresolved. */
+export interface ResolvedMedia {
+  media_id?: string;
+  url: string;
+  alt: string;
+  variants: Record<string, string>;
+  caption?: string;
+  width?: number;
+  height?: number;
+}
+
+function readyVariants(detail: MediaDetail): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, v] of Object.entries(detail.variants ?? {})) {
+    if (v.url) out[key] = v.url;
+  }
+  return out;
+}
+
+/** True when the value already carries a URL and needs no client fetch. */
+function isResolved(value: MediaValue): value is MediaValue & { url: string } {
+  return typeof value.url === "string" && value.url !== "";
+}
+
+/**
+ * Merge a media prop value with its (optional) fetched detail into the resolved
+ * shape a component sees. Pure and synchronous — the renderer calls it after a
+ * batch media fetch. When the value is already resolved it is used as-is; when
+ * no detail is available the result is unresolved (empty `url`).
+ */
+export function toResolvedMedia(
+  value: MediaValue | null | undefined,
+  detail?: MediaDetail | null,
+): ResolvedMedia | null {
+  if (!value) return null;
+
+  if (isResolved(value)) {
+    return {
+      media_id: value.media_id,
+      url: value.url,
+      alt: value.alt ?? value.caption ?? "",
+      variants: value.variants ?? {},
+      caption: value.caption,
+      width: value.width,
+      height: value.height,
+    };
+  }
+
+  if (detail) {
+    return {
+      media_id: detail.media_id,
+      url: detail.original_url,
+      alt: value.alt ?? detail.caption ?? detail.description ?? "",
+      variants: readyVariants(detail),
+      caption: value.caption ?? detail.caption,
+      width: detail.width,
+      height: detail.height,
+    };
+  }
+
+  if (value.media_id) {
+    return {
+      media_id: value.media_id,
+      url: "",
+      alt: value.alt ?? value.caption ?? "",
+      variants: {},
+      caption: value.caption,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Resolve a media-typed prop value to `{ url, alt, variants }`.
+ *
+ * - A value already carrying a `url` is used as-is — no fetch.
+ * - A bare `{ media_id }` is fetched via the client. This needs a key that may
+ *   read media; a public delivery key cannot, so resolution degrades to an
+ *   unresolved value (empty `url`) rather than throwing.
+ * - Anything without a `media_id` or `url` resolves to `null`.
+ */
+export async function resolveMedia(
+  value: MediaValue | null | undefined,
+  client?: PlenaryClient,
+): Promise<ResolvedMedia | null> {
+  if (!value || isResolved(value) || !value.media_id || !client) {
+    return toResolvedMedia(value);
+  }
+  try {
+    return toResolvedMedia(value, await client.getMedia(value.media_id));
+  } catch {
+    return toResolvedMedia(value);
+  }
+}
