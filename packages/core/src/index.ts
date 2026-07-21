@@ -13,6 +13,7 @@ export type {
 } from "./registration.js";
 export {
   PROTOCOL_VERSION,
+  DND_NEW,
   type PlenaryMessage,
   type ManifestComponent,
   type HelloPayload,
@@ -23,6 +24,8 @@ export {
   type SelectPayload,
   type HoverPayload,
   type HighlightPayload,
+  type CanvasDropTarget,
+  type CanvasDropPayload,
   type HelloMessage,
   type InitMessage,
   type ManifestMessage,
@@ -31,6 +34,7 @@ export {
   type SelectMessage,
   type HoverMessage,
   type HighlightMessage,
+  type CanvasDropMessage,
   type IframeToConsoleMessage,
   type ConsoleToIframeMessage,
   type PlenaryProtocolMessage,

@@ -121,9 +121,9 @@ describe("type-level round-trip", () => {
       plenary: true,
       v: PROTOCOL_VERSION,
       type: "render",
-      payload: { data: {}, dom: sampleDocument, locale: "en-us" },
+      payload: { data: { body: sampleDocument }, locale: "en-us" },
     };
     expect(manifest.name).toBe("hero");
-    expect(render.payload.dom).toBe(sampleDocument);
+    expect(render.payload.data.body).toBe(sampleDocument);
   });
 });

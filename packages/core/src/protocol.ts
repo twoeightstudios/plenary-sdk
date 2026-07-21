@@ -8,11 +8,17 @@
  * message not from the iframe's known origin. See PLAN.md § Preview bridge.
  */
 
-import type { PlenaryDocument } from "./dom.js";
 import type { PropDefinition, SlotDefinition } from "./registration.js";
 
 /** Current protocol version; negotiated in the handshake. Bumped on breaking changes. */
 export const PROTOCOL_VERSION = 1;
+
+/**
+ * Drag data-transfer key for a new component dragged from the console palette.
+ * The bridge reads it on `drop` over the live preview to know which component to
+ * insert. Kept in sync with the console's own constant.
+ */
+export const DND_NEW = "application/x-plenary-new";
 
 /** Every message on the wire is wrapped in this envelope. */
 export interface PlenaryMessage<TType extends string, TPayload> {
@@ -55,10 +61,13 @@ export interface ManifestPayload {
   components: ManifestComponent[];
 }
 
-/** `render` — the draft entry the bridge should render instead of the API's copy. */
+/**
+ * `render` — the draft entry the bridge should render instead of the API's copy.
+ * A component tree lives in `data` as a `blocks` field; the bridge renders the
+ * field named by its `region`.
+ */
 export interface RenderPayload {
   data: Record<string, unknown>;
-  dom: PlenaryDocument;
   locale: string;
 }
 
@@ -83,6 +92,18 @@ export interface HighlightPayload {
   nodeId: string | null;
 }
 
+/** Where a component dropped on the live canvas should land, in tree terms. */
+export type CanvasDropTarget =
+  | { at: "root" }
+  | { at: "before" | "after"; nodeId: string }
+  | { at: "slot"; nodeId: string; slot: string };
+
+/** `canvasDrop` — a palette component was dropped onto the rendered preview. */
+export interface CanvasDropPayload {
+  component: string;
+  target: CanvasDropTarget;
+}
+
 // --- Messages -------------------------------------------------------------
 
 export type HelloMessage = PlenaryMessage<"hello", HelloPayload>;
@@ -93,13 +114,15 @@ export type PatchMessage = PlenaryMessage<"patch", PatchPayload>;
 export type SelectMessage = PlenaryMessage<"select", SelectPayload>;
 export type HoverMessage = PlenaryMessage<"hover", HoverPayload>;
 export type HighlightMessage = PlenaryMessage<"highlight", HighlightPayload>;
+export type CanvasDropMessage = PlenaryMessage<"canvasDrop", CanvasDropPayload>;
 
 /** Messages the bridge (iframe) sends up to the console. */
 export type IframeToConsoleMessage =
   | HelloMessage
   | ManifestMessage
   | SelectMessage
-  | HoverMessage;
+  | HoverMessage
+  | CanvasDropMessage;
 
 /** Messages the console sends down to the bridge (iframe). */
 export type ConsoleToIframeMessage =
@@ -121,6 +144,7 @@ export interface PlenaryMessagePayloads {
   select: SelectPayload;
   hover: HoverPayload;
   highlight: HighlightPayload;
+  canvasDrop: CanvasDropPayload;
 }
 
 /** Every protocol message `type` string. */

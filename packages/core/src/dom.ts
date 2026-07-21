@@ -13,6 +13,12 @@ export interface PlenaryNode {
   id: string;
   /** Registered component key: "box", "section", "hero", … */
   component: string;
+  /**
+   * Optional builder-only display name shown in the console's block tree. Not a
+   * render prop — the renderer ignores it; it only persists the author's rename.
+   * Absent means "use the component's human-readable name".
+   */
+  label?: string;
   /** Prop values as native JSON (unwrapped). */
   props: Record<string, unknown>;
   /**

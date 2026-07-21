@@ -1,4 +1,3 @@
-import type { PlenaryDocument } from "@plenary/core";
 
 /** Configuration for {@link createClient}. */
 export interface ClientConfig {
@@ -28,9 +27,8 @@ export interface Entry<TData = Record<string, unknown>> {
   unpublish_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Field values keyed by field key; a `blocks` field holds a component tree. */
   data: TData;
-  /** Present only on page entries that carry a component tree. */
-  dom?: PlenaryDocument;
 }
 
 /** Comparison operators supported by `where:` and filter trees. */

@@ -5,22 +5,32 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
+  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import {
   PROTOCOL_VERSION,
+  DND_NEW,
   type PlenaryDocument,
   type PlenaryNode,
   type ManifestPayload,
   type RenderPayload,
   type PatchPayload,
   type HighlightPayload,
+  type CanvasDropPayload,
+  type CanvasDropTarget,
 } from "@plenary/core";
 import { renderDocumentSync } from "./render.js";
 import { getManifest } from "./registry.js";
 
 export interface PlenaryBridgeProps {
+  /**
+   * The `blocks` field on the entry this bridge previews — the key in the draft's
+   * `data` whose component tree it renders. One `<PlenaryBridge>` drives one region.
+   */
+  region: string;
   /** Console origins allowed to drive this preview. Others are ignored. */
   editorOrigins: string[];
   /** Reported to the console in the `hello` handshake. */
@@ -31,7 +41,6 @@ export interface PlenaryBridgeProps {
 
 interface Draft {
   data: Record<string, unknown>;
-  dom: PlenaryDocument;
   locale: string;
 }
 
@@ -60,6 +69,50 @@ function nodeIdFromEvent(e: ReactMouseEvent): string | null {
   return el?.getAttribute("data-plenary-id") ?? null;
 }
 
+interface DropHint {
+  target: CanvasDropTarget;
+  /** Viewport rect of the reference element, for drawing the indicator. */
+  rect: DOMRect | null;
+  mode: "before" | "after" | "into";
+}
+
+/**
+ * Resolve a pointer position over the rendered preview to a tree drop target:
+ * before/after the block under the cursor, into an empty Section column, or the
+ * region root. Uses the `data-plenary-id` / `data-plenary-column` annotations the
+ * renderer emits.
+ */
+function resolveDrop(x: number, y: number): DropHint {
+  const root = document.querySelector("[data-plenary-preview]");
+  const el = document.elementFromPoint(x, y) as HTMLElement | null;
+  if (!root || !el || !root.contains(el)) {
+    return { target: { at: "root" }, rect: root?.getBoundingClientRect() ?? null, mode: "after" };
+  }
+  const marker = el.closest("[data-plenary-id]") as HTMLElement | null;
+  const column = el.closest("[data-plenary-column]") as HTMLElement | null;
+
+  // Empty column space: the nearest block marker is the Section (an ancestor of
+  // the column), not a child inside it → drop into that column's slot.
+  if (column && (!marker || !column.contains(marker))) {
+    const sectionId = column.closest("[data-plenary-id]")?.getAttribute("data-plenary-id");
+    const slot = column.getAttribute("data-plenary-column");
+    if (sectionId && slot != null) {
+      return { target: { at: "slot", nodeId: sectionId, slot }, rect: column.getBoundingClientRect(), mode: "into" };
+    }
+  }
+
+  if (marker) {
+    const id = marker.getAttribute("data-plenary-id")!;
+    // Markers use display:contents (no box); measure the rendered child.
+    const box = (marker.firstElementChild as HTMLElement | null) ?? marker;
+    const rect = box.getBoundingClientRect();
+    const after = y > rect.top + rect.height / 2;
+    return { target: { at: after ? "after" : "before", nodeId: id }, rect, mode: after ? "after" : "before" };
+  }
+
+  return { target: { at: "root" }, rect: root.getBoundingClientRect(), mode: "after" };
+}
+
 /**
  * The iframe side of live preview. Mounted by the site; inert until a valid
  * handshake from an allowed origin arrives. Once active it renders the draft the
@@ -69,11 +122,20 @@ function nodeIdFromEvent(e: ReactMouseEvent): string | null {
  * Origin discipline is the security model: every inbound message must come from
  * an `editorOrigins` origin and carry `{ plenary: true }`.
  */
-export function PlenaryBridge({ editorOrigins, sdkVersion = "0.0.0", children }: PlenaryBridgeProps) {
+export function PlenaryBridge({
+  region,
+  editorOrigins,
+  sdkVersion = "0.0.0",
+  children,
+}: PlenaryBridgeProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [active, setActive] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [dropHint, setDropHint] = useState<DropHint | null>(null);
   const consoleOrigin = useRef<string | null>(null);
+
+  // The component tree this bridge renders: the `region` blocks field of the draft.
+  const regionDoc = draft ? (draft.data[region] as PlenaryDocument | undefined) : undefined;
 
   const send = useCallback((type: string, payload: unknown, origin?: string) => {
     const target = origin ?? consoleOrigin.current;
@@ -102,7 +164,12 @@ export function PlenaryBridge({ editorOrigins, sdkVersion = "0.0.0", children }:
           break;
         case "patch": {
           const p = msg.payload as PatchPayload;
-          setDraft((prev) => (prev ? { ...prev, dom: patchDom(prev.dom, p.nodeId, p.props) } : prev));
+          setDraft((prev) => {
+            if (!prev) return prev;
+            const doc = prev.data[region] as PlenaryDocument | undefined;
+            if (!doc) return prev;
+            return { ...prev, data: { ...prev.data, [region]: patchDom(doc, p.nodeId, p.props) } };
+          });
           break;
         }
         case "highlight":
@@ -117,7 +184,28 @@ export function PlenaryBridge({ editorOrigins, sdkVersion = "0.0.0", children }:
       send("hello", { protocolVersion: PROTOCOL_VERSION, sdkVersion }, origin);
     }
     return () => window.removeEventListener("message", onMessage);
-  }, [editorOrigins, sdkVersion, send]);
+  }, [editorOrigins, sdkVersion, region, send]);
+
+  const isPaletteDrag = (e: ReactDragEvent) => e.dataTransfer.types.includes(DND_NEW);
+
+  const onDragOver = (e: ReactDragEvent) => {
+    if (!isPaletteDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDropHint(resolveDrop(e.clientX, e.clientY));
+  };
+  const onDrop = (e: ReactDragEvent) => {
+    if (!isPaletteDrag(e)) return;
+    e.preventDefault();
+    const component = e.dataTransfer.getData(DND_NEW);
+    const { target } = resolveDrop(e.clientX, e.clientY);
+    if (component) send("canvasDrop", { component, target } satisfies CanvasDropPayload);
+    setDropHint(null);
+  };
+  const onDragLeave = (e: ReactDragEvent) => {
+    // Clear only when the pointer leaves the preview root entirely.
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHint(null);
+  };
 
   if (!active) return <>{children}</>;
 
@@ -130,10 +218,41 @@ export function PlenaryBridge({ editorOrigins, sdkVersion = "0.0.0", children }:
       }}
       onMouseOver={(e) => send("hover", { nodeId: nodeIdFromEvent(e) })}
       onMouseOut={() => send("hover", { nodeId: null })}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragLeave={onDragLeave}
     >
-      {draft ? renderDocumentSync(draft.dom, { annotate: true }) : null}
+      {regionDoc ? renderDocumentSync(regionDoc, { annotate: true }) : null}
       {highlightId ? <HighlightOverlay nodeId={highlightId} /> : null}
+      {dropHint ? <DropIndicator hint={dropHint} /> : null}
     </div>
+  );
+}
+
+/** The live insertion indicator drawn over the canvas while dragging a component. */
+function DropIndicator({ hint }: { hint: DropHint }) {
+  if (!hint.rect) return null;
+  const { rect, mode } = hint;
+  const base: CSSProperties = { position: "fixed", pointerEvents: "none", zIndex: 2147483647 };
+  if (mode === "into") {
+    return (
+      <div
+        style={{
+          ...base,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          outline: "2px dashed #4f46e5",
+          outlineOffset: "-2px",
+          background: "rgba(79,70,229,0.06)",
+        }}
+      />
+    );
+  }
+  const y = mode === "before" ? rect.top : rect.bottom;
+  return (
+    <div style={{ ...base, left: rect.left, top: y - 1, width: rect.width, height: 2, background: "#4f46e5" }} />
   );
 }
 

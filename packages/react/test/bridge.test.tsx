@@ -56,14 +56,14 @@ afterEach(() => {
 
 describe("PlenaryBridge — handshake & security", () => {
   it("renders children (inert) when not framed", () => {
-    render(<PlenaryBridge editorOrigins={[CONSOLE]}>normal page</PlenaryBridge>);
+    render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>normal page</PlenaryBridge>);
     expect(screen.getByText("normal page")).toBeTruthy();
   });
 
   it("posts hello to each allowed origin on mount", () => {
     frame();
     act(() => {
-      render(<PlenaryBridge editorOrigins={[CONSOLE]} sdkVersion="1.2.3">page</PlenaryBridge>);
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]} sdkVersion="1.2.3">page</PlenaryBridge>);
     });
     const hello = lastOf("hello");
     expect(hello[0]).toMatchObject({
@@ -78,9 +78,9 @@ describe("PlenaryBridge — handshake & security", () => {
   it("ignores messages from a disallowed origin", () => {
     frame();
     act(() => {
-      render(<PlenaryBridge editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
     });
-    deliver("render", { data: {}, dom: draftDoc, locale: "en" }, "http://evil.test");
+    deliver("render", { data: { body: draftDoc }, locale: "en" }, "http://evil.test");
     expect(screen.getByText("page")).toBeTruthy(); // still inert
     expect(sentTypes()).not.toContain("manifest");
   });
@@ -88,7 +88,7 @@ describe("PlenaryBridge — handshake & security", () => {
   it("ignores non-plenary messages from an allowed origin", () => {
     frame();
     act(() => {
-      render(<PlenaryBridge editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
     });
     act(() => {
       window.dispatchEvent(new MessageEvent("message", { data: { type: "render" }, origin: CONSOLE }));
@@ -101,7 +101,7 @@ describe("PlenaryBridge — protocol", () => {
   beforeEach(() => {
     frame();
     act(() => {
-      render(<PlenaryBridge editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
     });
   });
 
@@ -114,13 +114,13 @@ describe("PlenaryBridge — protocol", () => {
   });
 
   it("renders the draft dom on render, taking over from the page", () => {
-    deliver("render", { data: {}, dom: draftDoc, locale: "en" });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
     expect(screen.queryByText("page")).toBeNull();
     expect(screen.getByRole("heading", { name: "Hello Draft" })).toBeTruthy();
   });
 
   it("posts select with the clicked node id", () => {
-    deliver("render", { data: {}, dom: draftDoc, locale: "en" });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
     fireEvent.click(screen.getByRole("heading", { name: "Hello Draft" }));
     const select = lastOf("select");
     expect(select[0].payload).toEqual({ nodeId: "t1" });
@@ -128,14 +128,14 @@ describe("PlenaryBridge — protocol", () => {
   });
 
   it("re-renders live on patch", () => {
-    deliver("render", { data: {}, dom: draftDoc, locale: "en" });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
     deliver("patch", { nodeId: "t1", props: { content: "Patched" } });
     expect(screen.getByRole("heading", { name: "Patched" })).toBeTruthy();
     expect(screen.queryByText("Hello Draft")).toBeNull();
   });
 
   it("reports hover with a node id and null on out", () => {
-    deliver("render", { data: {}, dom: draftDoc, locale: "en" });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
     fireEvent.mouseOver(screen.getByRole("heading", { name: "Hello Draft" }));
     expect(lastOf("hover")[0].payload).toEqual({ nodeId: "t1" });
     fireEvent.mouseOut(screen.getByRole("heading", { name: "Hello Draft" }));

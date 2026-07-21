@@ -44,7 +44,21 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
           key: "as",
           type: "select",
           defaultValue: "p",
-          settings: { options: ["p", "h1", "h2", "h3", "h4", "h5", "h6", "span", "code"] },
+          // Options use the server's select field-settings shape ({value,label})
+          // so the console's select input can drive them directly.
+          settings: {
+            options: [
+              { value: "p", label: "Paragraph" },
+              { value: "h1", label: "Heading 1" },
+              { value: "h2", label: "Heading 2" },
+              { value: "h3", label: "Heading 3" },
+              { value: "h4", label: "Heading 4" },
+              { value: "h5", label: "Heading 5" },
+              { value: "h6", label: "Heading 6" },
+              { value: "span", label: "Span" },
+              { value: "code", label: "Code" },
+            ],
+          },
         },
       ],
     },
