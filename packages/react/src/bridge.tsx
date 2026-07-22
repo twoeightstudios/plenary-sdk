@@ -256,15 +256,32 @@ function DropIndicator({ hint }: { hint: DropHint }) {
   );
 }
 
+function sameBox(a: DOMRect | null, b: DOMRect | null): boolean {
+  if (!a || !b) return a === b;
+  return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
+}
+
 /** A fixed outline over the highlighted node, driven from the console sidebar. */
 function HighlightOverlay({ nodeId }: { nodeId: string }) {
   const [rect, setRect] = useState<DOMRect | null>(null);
 
+  // The outline is positioned in viewport coordinates, so it goes stale as soon
+  // as the block moves — a scroll, a resize, an image finishing loading, or an
+  // edit that reflows the page above it. Re-measuring every frame tracks all of
+  // those without enumerating them; state changes only when the box actually
+  // does, so a still page costs one measurement per frame and no re-render.
   useEffect(() => {
-    const marker = document.querySelector(`[data-plenary-id="${CSS.escape(nodeId)}"]`);
-    // Markers use display:contents (no box of their own), so measure the child.
-    const target = (marker?.firstElementChild as HTMLElement | null) ?? (marker as HTMLElement | null);
-    setRect(target ? target.getBoundingClientRect() : null);
+    let frame = 0;
+    const measure = () => {
+      const marker = document.querySelector(`[data-plenary-id="${CSS.escape(nodeId)}"]`);
+      // Markers use display:contents (no box of their own), so measure the child.
+      const target = (marker?.firstElementChild as HTMLElement | null) ?? (marker as HTMLElement | null);
+      const next = target ? target.getBoundingClientRect() : null;
+      setRect((prev) => (sameBox(prev, next) ? prev : next));
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    return () => cancelAnimationFrame(frame);
   }, [nodeId]);
 
   if (!rect) return null;

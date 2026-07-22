@@ -142,3 +142,82 @@ describe("PlenaryBridge — protocol", () => {
     expect(lastOf("hover")[0].payload).toEqual({ nodeId: null });
   });
 });
+
+describe("PlenaryBridge — highlight overlay", () => {
+  /** Drive the overlay's measure loop by hand: run every pending frame callback. */
+  let frames: FrameRequestCallback[];
+
+  function tick() {
+    const pending = frames;
+    frames = [];
+    act(() => {
+      for (const cb of pending) cb(0);
+    });
+  }
+
+  /** The box the highlighted block currently reports. */
+  let box: { top: number; left: number; width: number; height: number };
+
+  beforeEach(() => {
+    frames = [];
+    box = { top: 100, left: 20, width: 200, height: 50 };
+    // jsdom has no CSS.escape; the overlay uses it to build its id selector.
+    vi.stubGlobal("CSS", { escape: (s: string) => s });
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ ...box, right: box.left + box.width, bottom: box.top + box.height, x: box.left, y: box.top, toJSON: () => ({}) }) as DOMRect,
+    );
+
+    frame();
+    act(() => {
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+    });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** The outline element, identified by the inline style the overlay sets. */
+  function outline(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('div[style*="position: fixed"][style*="outline"]');
+  }
+
+  it("draws the outline over the highlighted block", () => {
+    deliver("highlight", { nodeId: "t1" });
+    expect(outline()?.style.top).toBe("100px");
+  });
+
+  it("follows the block when the page scrolls under it", () => {
+    deliver("highlight", { nodeId: "t1" });
+    expect(outline()?.style.top).toBe("100px");
+
+    box = { ...box, top: 40 }; // the page scrolled down 60px
+    tick();
+
+    expect(outline()?.style.top).toBe("40px");
+  });
+
+  it("follows the block when a reflow resizes it", () => {
+    deliver("highlight", { nodeId: "t1" });
+
+    box = { ...box, height: 320 }; // e.g. an image above it finished loading
+    tick();
+
+    expect(outline()?.style.height).toBe("320px");
+  });
+
+  it("stops measuring once the highlight is cleared", () => {
+    deliver("highlight", { nodeId: "t1" });
+    tick();
+    deliver("highlight", { nodeId: null });
+
+    expect(outline()).toBeNull();
+    frames = [];
+    tick();
+    expect(frames).toHaveLength(0); // the loop did not reschedule itself
+  });
+});
