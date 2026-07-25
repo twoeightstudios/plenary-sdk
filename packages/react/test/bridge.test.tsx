@@ -43,7 +43,10 @@ function lastOf(type: string): PostedCall {
 
 const draftDoc: PlenaryDocument = {
   version: 1,
-  root: [{ id: "t1", component: "text", props: { content: "Hello Draft", as: "h2" } }],
+  root: [
+    { id: "t1", component: "text", props: { content: "Hello Draft", as: "h2" } },
+    { id: "t2", component: "text", props: { content: "Second Block", as: "h2" } },
+  ],
 };
 
 beforeEach(() => {
@@ -181,18 +184,21 @@ describe("PlenaryBridge — highlight overlay", () => {
     vi.unstubAllGlobals();
   });
 
-  /** The outline element, identified by the inline style the overlay sets. */
+  /** The outline elements, identified by the inline style the overlay sets. */
+  function outlines(): HTMLElement[] {
+    return [...document.querySelectorAll<HTMLElement>('div[style*="position: fixed"][style*="outline"]')];
+  }
   function outline(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('div[style*="position: fixed"][style*="outline"]');
+    return outlines()[0] ?? null;
   }
 
   it("draws the outline over the highlighted block", () => {
-    deliver("highlight", { nodeId: "t1" });
+    deliver("highlight", { selectedId: "t1", hoverId: null });
     expect(outline()?.style.top).toBe("100px");
   });
 
   it("follows the block when the page scrolls under it", () => {
-    deliver("highlight", { nodeId: "t1" });
+    deliver("highlight", { selectedId: "t1", hoverId: null });
     expect(outline()?.style.top).toBe("100px");
 
     box = { ...box, top: 40 }; // the page scrolled down 60px
@@ -202,7 +208,7 @@ describe("PlenaryBridge — highlight overlay", () => {
   });
 
   it("follows the block when a reflow resizes it", () => {
-    deliver("highlight", { nodeId: "t1" });
+    deliver("highlight", { selectedId: "t1", hoverId: null });
 
     box = { ...box, height: 320 }; // e.g. an image above it finished loading
     tick();
@@ -211,13 +217,26 @@ describe("PlenaryBridge — highlight overlay", () => {
   });
 
   it("stops measuring once the highlight is cleared", () => {
-    deliver("highlight", { nodeId: "t1" });
+    deliver("highlight", { selectedId: "t1", hoverId: null });
     tick();
-    deliver("highlight", { nodeId: null });
+    deliver("highlight", { selectedId: null, hoverId: null });
 
     expect(outline()).toBeNull();
     frames = [];
     tick();
     expect(frames).toHaveLength(0); // the loop did not reschedule itself
+  });
+
+  it("draws selected and hover outlines with distinct styles", () => {
+    deliver("highlight", { selectedId: "t1", hoverId: "t2" });
+    const styles = outlines().map((el) => el.style.outline);
+    expect(styles).toContain("2px solid #4f46e5"); // selected: strong
+    expect(styles).toContain("1px dashed #818cf8"); // hover: lighter
+  });
+
+  it("draws only the selected outline when the same block is hovered", () => {
+    deliver("highlight", { selectedId: "t1", hoverId: "t1" });
+    expect(outlines()).toHaveLength(1);
+    expect(outline()?.style.outline).toBe("2px solid #4f46e5");
   });
 });

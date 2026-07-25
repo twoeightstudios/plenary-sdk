@@ -130,7 +130,10 @@ export function PlenaryBridge({
 }: PlenaryBridgeProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [active, setActive] = useState(false);
-  const [highlightId, setHighlightId] = useState<string | null>(null);
+  // Two outline channels the console drives independently: the selected block and
+  // whatever is hovered (a tree row or a preview element). Drawn with distinct styles.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<DropHint | null>(null);
   const consoleOrigin = useRef<string | null>(null);
 
@@ -172,9 +175,12 @@ export function PlenaryBridge({
           });
           break;
         }
-        case "highlight":
-          setHighlightId((msg.payload as HighlightPayload).nodeId);
+        case "highlight": {
+          const p = msg.payload as HighlightPayload;
+          setSelectedId(p.selectedId);
+          setHoverId(p.hoverId);
           break;
+        }
       }
     };
 
@@ -223,7 +229,10 @@ export function PlenaryBridge({
       onDragLeave={onDragLeave}
     >
       {regionDoc ? renderDocumentSync(regionDoc, { annotate: true }) : null}
-      {highlightId ? <HighlightOverlay nodeId={highlightId} /> : null}
+      {selectedId ? <HighlightOverlay nodeId={selectedId} variant="selected" /> : null}
+      {hoverId && hoverId !== selectedId ? (
+        <HighlightOverlay nodeId={hoverId} variant="hover" />
+      ) : null}
       {dropHint ? <DropIndicator hint={dropHint} /> : null}
     </div>
   );
@@ -261,8 +270,18 @@ function sameBox(a: DOMRect | null, b: DOMRect | null): boolean {
   return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
 }
 
-/** A fixed outline over the highlighted node, driven from the console sidebar. */
-function HighlightOverlay({ nodeId }: { nodeId: string }) {
+/**
+ * A fixed outline over a highlighted node, driven from the console sidebar. The
+ * `selected` variant marks the block being edited (thick, solid, saturated); the
+ * `hover` variant marks whatever the cursor is over (thinner, dashed, lighter) so
+ * the two read as clearly different states.
+ */
+const OUTLINE_STYLE: Record<"selected" | "hover", CSSProperties> = {
+  selected: { outline: "2px solid #4f46e5" },
+  hover: { outline: "1px dashed #818cf8" },
+};
+
+function HighlightOverlay({ nodeId, variant }: { nodeId: string; variant: "selected" | "hover" }) {
   const [rect, setRect] = useState<DOMRect | null>(null);
 
   // The outline is positioned in viewport coordinates, so it goes stale as soon
@@ -293,7 +312,7 @@ function HighlightOverlay({ nodeId }: { nodeId: string }) {
         top: rect.top,
         width: rect.width,
         height: rect.height,
-        outline: "2px solid #4f46e5",
+        ...OUTLINE_STYLE[variant],
         pointerEvents: "none",
         zIndex: 2147483647,
       }}

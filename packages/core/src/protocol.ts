@@ -87,9 +87,15 @@ export interface HoverPayload {
   nodeId: string | null;
 }
 
-/** `highlight` — console asks the preview to highlight a node from the sidebar. */
+/**
+ * `highlight` — console asks the preview to outline nodes from the sidebar.
+ * Two independent channels, drawn with distinct styles: `selectedId` is the
+ * block being edited (strong outline), `hoverId` is whatever the cursor is over
+ * — a tree row or a preview element — (lighter outline). Either may be null.
+ */
 export interface HighlightPayload {
-  nodeId: string | null;
+  selectedId: string | null;
+  hoverId: string | null;
 }
 
 /** Where a component dropped on the live canvas should land, in tree terms. */
