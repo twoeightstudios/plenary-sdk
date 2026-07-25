@@ -27,6 +27,14 @@ export interface Entry<TData = Record<string, unknown>> {
   unpublish_at: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * Content folder placement. `folder_id` is the containing folder (null at the
+   * model root); `path` is that folder's directory path ("/" at the root), and
+   * excludes the entry's own slug. Shared across an entry's translations. Route
+   * on both `path` and `slug` — see the Directory Path section of CONTENT_API.md.
+   */
+  folder_id: string | null;
+  path: string;
   /** Field values keyed by field key; a `blocks` field holds a component tree. */
   data: TData;
 }
