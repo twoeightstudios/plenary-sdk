@@ -69,6 +69,34 @@ function nodeIdFromEvent(e: ReactMouseEvent): string | null {
   return el?.getAttribute("data-plenary-id") ?? null;
 }
 
+/**
+ * Keep the framed page from navigating away from the entry being edited. While
+ * `locked`, link clicks and form submits inside the frame are cancelled — but
+ * nothing else is: the listeners run in the capture phase and only call
+ * `preventDefault()`, never `stopPropagation()`, so the bridge's own click/hover
+ * selection (and any other event the SDK relies on) still fire normally.
+ *
+ * Toggleable by design: pass `false` and the lock lifts. It is tied to the
+ * active preview today; when the console later lets the user browse their own
+ * site and resolves the entry from the preview URL, that mode would drive this
+ * flag (over the protocol) instead of blocking outright.
+ */
+function useNavigationLock(locked: boolean) {
+  useEffect(() => {
+    if (!locked || typeof document === "undefined") return;
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.("a[href]")) e.preventDefault();
+    };
+    const onSubmit = (e: Event) => e.preventDefault();
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("submit", onSubmit, true);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("submit", onSubmit, true);
+    };
+  }, [locked]);
+}
+
 interface DropHint {
   target: CanvasDropTarget;
   /** Viewport rect of the reference element, for drawing the indicator. */
@@ -136,6 +164,10 @@ export function PlenaryBridge({
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<DropHint | null>(null);
   const consoleOrigin = useRef<string | null>(null);
+
+  // While the console is driving the preview, don't let a stray link or form
+  // submit navigate the frame off the entry being edited.
+  useNavigationLock(active);
 
   // The component tree this bridge renders: the `region` blocks field of the draft.
   const regionDoc = draft ? (draft.data[region] as PlenaryDocument | undefined) : undefined;

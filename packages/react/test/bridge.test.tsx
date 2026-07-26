@@ -146,6 +146,76 @@ describe("PlenaryBridge — protocol", () => {
   });
 });
 
+describe("PlenaryBridge — navigation lock", () => {
+  /** Append an anchor to the frame and click it; report whether nav was cancelled. */
+  function clickLink(container: ParentNode = document.body): boolean {
+    const a = document.createElement("a");
+    a.href = "/somewhere-else";
+    a.textContent = "go";
+    container.appendChild(a);
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => {
+      a.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  }
+
+  it("does not block navigation before the preview is active", () => {
+    frame();
+    act(() => {
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+    });
+    expect(clickLink()).toBe(false); // inert page navigates normally
+  });
+
+  it("cancels link navigation once the preview is active", () => {
+    frame();
+    act(() => {
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+    });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+    const preview = document.querySelector("[data-plenary-preview]")!;
+    expect(clickLink(preview)).toBe(true);
+  });
+
+  it("cancels form submits once the preview is active", () => {
+    frame();
+    act(() => {
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+    });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+    const form = document.createElement("form");
+    document.querySelector("[data-plenary-preview]")!.appendChild(form);
+    const event = new Event("submit", { bubbles: true, cancelable: true });
+    act(() => {
+      form.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("still selects the block behind a cancelled link click", () => {
+    frame();
+    act(() => {
+      render(<PlenaryBridge region="body" editorOrigins={[CONSOLE]}>page</PlenaryBridge>);
+    });
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+    // Wrap a rendered block's marker in a link, then click inside it: the block
+    // is selected (bubble-phase handler) yet the navigation is cancelled (capture).
+    const heading = screen.getByRole("heading", { name: "Hello Draft" });
+    const marker = heading.closest("[data-plenary-id]")!;
+    const a = document.createElement("a");
+    a.href = "/elsewhere";
+    marker.parentNode!.insertBefore(a, marker);
+    a.appendChild(marker);
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => {
+      heading.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true); // navigation cancelled
+    expect(lastOf("select")[0].payload).toEqual({ nodeId: "t1" }); // selection still fired
+  });
+});
+
 describe("PlenaryBridge — highlight overlay", () => {
   /** Drive the overlay's measure loop by hand: run every pending frame callback. */
   let frames: FrameRequestCallback[];
