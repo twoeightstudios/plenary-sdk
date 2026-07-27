@@ -137,7 +137,7 @@ export interface MediaDetail {
   media_type: string;
   mime_type: string;
   file_name: string;
-  caption: string;
+  label: string;
   description: string;
   original_url: string;
   thumb_status?: string;

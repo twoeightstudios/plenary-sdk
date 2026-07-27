@@ -92,7 +92,7 @@ describe("renderDocument — media resolution", () => {
     media_type: "image",
     mime_type: "image/png",
     file_name: "p.png",
-    caption: "",
+    label: "",
     description: "",
     original_url: "/media/m1/original.png",
     variants: { card: { status: "ready", url: "/media/m1/card.webp" } },

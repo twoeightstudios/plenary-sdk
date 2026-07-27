@@ -64,9 +64,9 @@ export function toResolvedMedia(
     return {
       media_id: detail.media_id,
       url: detail.original_url,
-      alt: value.alt ?? detail.caption ?? detail.description ?? "",
+      alt: value.alt ?? detail.label ?? detail.description ?? "",
       variants: readyVariants(detail),
-      caption: value.caption ?? detail.caption,
+      caption: value.caption,
       width: detail.width,
       height: detail.height,
     };

@@ -7,7 +7,7 @@ const detail: MediaDetail = {
   media_type: "image",
   mime_type: "image/png",
   file_name: "photo.png",
-  caption: "A caption",
+  label: "A label",
   description: "A description",
   original_url: "/media/m1/original.png",
   width: 800,
@@ -44,8 +44,8 @@ describe("toResolvedMedia", () => {
     });
   });
 
-  it("falls back to the media caption for alt", () => {
-    expect(toResolvedMedia({ media_id: "m1" }, detail)?.alt).toBe("A caption");
+  it("falls back to the media label for alt", () => {
+    expect(toResolvedMedia({ media_id: "m1" }, detail)?.alt).toBe("A label");
   });
 
   it("yields an unresolved value (empty url) with no detail", () => {
