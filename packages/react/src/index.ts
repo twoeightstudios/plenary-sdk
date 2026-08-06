@@ -16,8 +16,10 @@ export {
   Registry,
   registry,
   register,
+  registerTheme,
   Plenary,
   getManifest,
+  getTheme,
 } from "./registry.js";
 export { Box, type BoxProps } from "./components/Box.js";
 export { Section, type SectionProps } from "./components/Section.js";

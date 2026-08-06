@@ -51,6 +51,43 @@ export interface SlotDefinition {
   // allowed?: string[]  // future: restrict which components may drop here
 }
 
+/**
+ * The style-editor panels a component can expose. Declaring them is a contract:
+ * the component applies the editor's `style` prop (a React `CSSProperties`
+ * object) to its root element, so what the panels edit actually renders.
+ */
+export type StylePanel = "layout" | "size" | "background" | "typography" | "css";
+
+/**
+ * One design token: a named value the site's stylesheet exposes as a CSS custom
+ * property (`--<name>`). The editor's style controls offer tokens first and
+ * store references (`var(--<name>)`), so a theme change reflows every page that
+ * used the token; `value` is only the editor's preview of what the site
+ * currently resolves it to.
+ */
+export interface ThemeToken {
+  /** Custom property name without the leading `--` ("brand-primary"). */
+  name: string;
+  /** The resolved value, for editor previews ("#4f46e5", "Inter, sans-serif"). */
+  value: string;
+  /** Human label for pickers; defaults to the name. */
+  label?: string;
+}
+
+/** The design tokens a site offers the editor's style controls. */
+export interface ThemeRegistration {
+  /** Color tokens (color / background / border pickers). */
+  colors?: ThemeToken[];
+  /** Font stack tokens (the typography panel's font picker). */
+  fonts?: ThemeToken[];
+  /**
+   * `max-width` cutoffs (px) for the responsive style breakpoints; defaults
+   * tablet 1024 / mobile 640. The SDK compiles the editor's per-breakpoint
+   * styles against these, so they should agree with the site's own stylesheet.
+   */
+  breakpoints?: { tablet?: number; mobile?: number };
+}
+
 /** A component the site registers so the DOM tree may reference it by `key`. */
 export interface ComponentRegistration {
   /** Unique key used in the DOM ("hero"). */
@@ -65,4 +102,11 @@ export interface ComponentRegistration {
   slots?: SlotDefinition[];
   /** Palette grouping. */
   category?: string;
+  /**
+   * Style panels the editor offers for this component. Declaring any panel is a
+   * promise to apply the editor's `style` prop to the component's root element.
+   * Omitted (or empty) means the component exposes no style controls — a
+   * legitimate choice for a locked-down component.
+   */
+  styles?: StylePanel[];
 }

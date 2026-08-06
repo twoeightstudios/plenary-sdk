@@ -1,6 +1,15 @@
 import { createElement, Fragment, Suspense, type ReactNode } from "react";
 import type { PlenaryClient, MediaDetail } from "@plenary/client";
-import type { ComponentRegistration, PlenaryDocument, PlenaryNode } from "@plenary/core";
+import {
+  STYLE_PROP_FOR_BREAKPOINT,
+  compileNodeCss,
+  readNodeStyles,
+  resolveCutoffs,
+  type BreakpointCutoffs,
+  type ComponentRegistration,
+  type PlenaryDocument,
+  type PlenaryNode,
+} from "@plenary/core";
 import { registry } from "./registry.js";
 import { Placeholder } from "./components/Placeholder.js";
 import { toResolvedMedia, type MediaValue } from "./media.js";
@@ -63,6 +72,10 @@ function effectiveProps(
   mediaDetails: Map<string, MediaDetail>,
 ): Record<string, unknown> {
   const props: Record<string, unknown> = { ...node.props };
+  // Editor styles render through the compiled per-node stylesheet, never as
+  // props: an inline base style would beat the sheet's media overrides, and
+  // components no longer need to do anything for styling to work.
+  for (const key of Object.values(STYLE_PROP_FOR_BREAKPOINT)) delete props[key];
   for (const key of mediaPropKeys(reg)) {
     const val = props[key] as MediaValue | undefined;
     if (val) {
@@ -72,29 +85,67 @@ function effectiveProps(
   return props;
 }
 
+/**
+ * Compile every node's style layers into one stylesheet, and remember which
+ * nodes contributed — those are the nodes the published render must wrap so
+ * the sheet's `[data-plenary-id] > *` selectors have something to target.
+ */
+function compileStyles(
+  document: PlenaryDocument,
+  cutoffs: BreakpointCutoffs,
+): { css: string; styledIds: Set<string> } {
+  const parts: string[] = [];
+  const styledIds = new Set<string>();
+  walkNodes(document.root, (node) => {
+    const css = compileNodeCss(node.id, readNodeStyles(node.props), cutoffs);
+    if (css) {
+      parts.push(css);
+      styledIds.add(node.id);
+    }
+  });
+  return { css: parts.join("\n"), styledIds };
+}
+
 interface RenderOptions {
   mediaDetails: Map<string, MediaDetail>;
   /** Wrap each node with a `data-plenary-id` marker (preview-bridge mode). */
   annotate?: boolean;
+  /** Nodes with compiled styles — wrapped even outside annotate mode. */
+  styledIds: Set<string>;
+  /**
+   * Per-node remount epochs (preview-bridge mode). A bumped epoch changes the
+   * node's React key, forcing its subtree to be rebuilt from the document —
+   * used after in-place editing, which mutates DOM React never tracked.
+   */
+  remountKeys?: ReadonlyMap<string, number>;
+}
+
+/** A node's React key: its id, salted by its remount epoch when one exists. */
+function nodeKey(id: string, opts: RenderOptions): string {
+  const epoch = opts.remountKeys?.get(id);
+  return epoch ? `${id}#${epoch}` : id;
 }
 
 /**
- * In annotate mode, wrap a node's element in a layout-neutral marker carrying its
- * id, so the preview bridge can map a clicked DOM element back to its node.
+ * Wrap a node's element in a layout-neutral marker carrying its id. Every node
+ * gets one in annotate mode (the preview bridge maps clicked DOM elements back
+ * to nodes through it); on published renders only styled nodes do, since the
+ * marker is what the compiled stylesheet's selectors target.
  */
 function annotate(id: string, element: ReactNode, opts: RenderOptions): ReactNode {
-  if (!opts.annotate) return element;
+  if (!opts.annotate && !opts.styledIds.has(id)) return element;
   return (
-    <div key={id} data-plenary-id={id} style={{ display: "contents" }}>
+    <div key={nodeKey(id, opts)} data-plenary-id={id} style={{ display: "contents" }}>
       {element}
     </div>
   );
 }
 
 function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
+  const key = nodeKey(node.id, opts);
   const found = registry.get(node.component);
   if (!found) {
-    return annotate(node.id, <Placeholder key={node.id} component={node.component} />, opts);
+    return annotate(node.id, <Placeholder key={key} component={node.component} />, opts);
   }
 
   const { component: Component, registration } = found;
@@ -115,7 +166,7 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
   }
   if (slots) props.slots = slots;
 
-  return annotate(node.id, createElement(Component, { ...props, key: node.id }, children), opts);
+  return annotate(node.id, createElement(Component, { ...props, key }, children), opts);
 }
 
 export interface SyncRenderOptions {
@@ -123,22 +174,39 @@ export interface SyncRenderOptions {
   mediaDetails?: Map<string, MediaDetail>;
   /** Wrap nodes with `data-plenary-id` markers (for the preview bridge). */
   annotate?: boolean;
+  /** Per-node remount epochs — see RenderOptions.remountKeys. */
+  remountKeys?: ReadonlyMap<string, number>;
 }
 
 /**
  * Render a document synchronously from already-resolved inputs. Used by the
  * preview bridge (client-side, no async media pass). Media props that carry a
  * URL still render; bare `media_id`s without a supplied detail stay unresolved.
+ *
+ * Editor styles ride along as one compiled `<style data-plenary-styles>`
+ * element ahead of the tree — real media queries against the registry theme's
+ * cutoffs on every render path, preview and published alike (the artboard's
+ * locked device widths make them evaluate correctly in the editor). The
+ * compiler's sanitizer guarantees the CSS text cannot escape the style element,
+ * which is what makes the innerHTML write safe.
  */
 export function renderDocumentSync(
   document: PlenaryDocument,
   opts: SyncRenderOptions = {},
 ): ReactNode {
+  const { css, styledIds } = compileStyles(document, resolveCutoffs(registry.getTheme()));
   const renderOpts: RenderOptions = {
     mediaDetails: opts.mediaDetails ?? new Map(),
     annotate: opts.annotate,
+    styledIds,
+    remountKeys: opts.remountKeys,
   };
-  return <Suspense>{document.root.map((node) => renderNode(node, renderOpts))}</Suspense>;
+  return (
+    <Suspense>
+      {css ? <style data-plenary-styles="" dangerouslySetInnerHTML={{ __html: css }} /> : null}
+      {document.root.map((node) => renderNode(node, renderOpts))}
+    </Suspense>
+  );
 }
 
 /**

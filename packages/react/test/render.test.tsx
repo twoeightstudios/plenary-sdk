@@ -1,9 +1,15 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import type { PlenaryDocument } from "@plenary/core";
 import type { MediaDetail, PlenaryClient } from "@plenary/client";
-import { renderDocument, register, type RenderContext, type SlotProps } from "../src/index.js";
+import {
+  renderDocument,
+  register,
+  registerTheme,
+  type RenderContext,
+  type SlotProps,
+} from "../src/index.js";
 
 async function html(document: PlenaryDocument, ctx: RenderContext = {}): Promise<string> {
   return renderToStaticMarkup((await renderDocument(document, ctx)) as ReactNode);
@@ -83,6 +89,92 @@ describe("renderDocument — slot delivery", () => {
         "<section><span>Body</span></section>" +
         "<footer><span>Foot</span></footer></article>",
     );
+  });
+});
+
+describe("renderDocument — editor styles", () => {
+  // The registry is a module singleton; put the theme back after each test.
+  afterEach(() => registerTheme({}));
+
+  const styledDoc: PlenaryDocument = {
+    version: 1,
+    root: [
+      {
+        id: "styled",
+        component: "text",
+        props: {
+          content: "Hi",
+          as: "p",
+          style: { color: "red" },
+          styleTablet: { color: "green" },
+          styleMobile: { color: "blue" },
+        },
+      },
+      { id: "plain", component: "text", props: { content: "Plain", as: "p" } },
+    ],
+  };
+
+  it("emits one compiled sheet and wraps only the styled node", async () => {
+    const out = await html(styledDoc);
+    expect(out).toContain("<style data-plenary-styles=");
+    expect(out).toContain('[data-plenary-id="styled"] > * { color: red !important; }');
+    expect(out).toContain(
+      '@media (max-width: 1024px) { [data-plenary-id="styled"] > * { color: green !important; } }',
+    );
+    expect(out).toContain(
+      '@media (max-width: 640px) { [data-plenary-id="styled"] > * { color: blue !important; } }',
+    );
+    // The styled node gets the wrapper the selectors target; the plain one stays bare.
+    expect(out).toContain('data-plenary-id="styled"');
+    expect(out).not.toContain('data-plenary-id="plain"');
+  });
+
+  it("emits no sheet and no wrappers for an unstyled document", async () => {
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [{ id: "plain", component: "text", props: { content: "Plain", as: "p" } }],
+    };
+    const out = await html(doc);
+    expect(out).not.toContain("data-plenary-styles");
+    expect(out).not.toContain("data-plenary-id");
+  });
+
+  it("does not deliver the style props to components", async () => {
+    let seen: Record<string, unknown> | null = null;
+    function Probe(props: Record<string, unknown>) {
+      seen = props;
+      return <div>probe</div>;
+    }
+    register(Probe, { key: "probe", label: "Probe" });
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [
+        {
+          id: "p1",
+          component: "probe",
+          props: {
+            style: { color: "red" },
+            styleTablet: { color: "green" },
+            styleMobile: { color: "blue" },
+            keep: "yes",
+          },
+        },
+      ],
+    };
+    await html(doc);
+    expect(seen).not.toBeNull();
+    expect(seen!).not.toHaveProperty("style");
+    expect(seen!).not.toHaveProperty("styleTablet");
+    expect(seen!).not.toHaveProperty("styleMobile");
+    expect(seen!.keep).toBe("yes");
+  });
+
+  it("compiles media blocks against the registered theme's cutoffs", async () => {
+    registerTheme({ breakpoints: { tablet: 900, mobile: 480 } });
+    const out = await html(styledDoc);
+    expect(out).toContain("@media (max-width: 900px)");
+    expect(out).toContain("@media (max-width: 480px)");
+    expect(out).not.toContain("1024px");
   });
 });
 

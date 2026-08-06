@@ -13,6 +13,8 @@ import {
 import {
   PROTOCOL_VERSION,
   DND_NEW,
+  hasWildcardPattern,
+  isAllowedEditorOrigin,
   type PlenaryDocument,
   type PlenaryNode,
   type ManifestPayload,
@@ -21,9 +23,14 @@ import {
   type HighlightPayload,
   type CanvasDropPayload,
   type CanvasDropTarget,
+  type SizePayload,
+  type WheelPayload,
+  type PanPayload,
+  type KeyPayload,
+  type EditPayload,
 } from "@plenary/core";
 import { renderDocumentSync } from "./render.js";
-import { getManifest } from "./registry.js";
+import { getManifest, getTheme } from "./registry.js";
 
 export interface PlenaryBridgeProps {
   /**
@@ -31,7 +38,13 @@ export interface PlenaryBridgeProps {
    * `data` whose component tree it renders. One `<PlenaryBridge>` drives one region.
    */
   region: string;
-  /** Console origins allowed to drive this preview. Others are ignored. */
+  /**
+   * Console origins allowed to drive this preview; others are ignored. Each
+   * entry is an exact origin (`https://cms.example.com`, `http://localhost:5173`)
+   * or a pattern: `https://*.example.com` allows any subdomain (never the bare
+   * apex), `http://localhost:*` allows any port — so a locally-running console
+   * can drive a production site. See `isAllowedEditorOrigin` in `@plenary/core`.
+   */
   editorOrigins: string[];
   /** Reported to the console in the `hello` handshake. */
   sdkVersion?: string;
@@ -67,6 +80,46 @@ function patchDom(
 function nodeIdFromEvent(e: ReactMouseEvent): string | null {
   const el = (e.target as HTMLElement | null)?.closest?.("[data-plenary-id]");
   return el?.getAttribute("data-plenary-id") ?? null;
+}
+
+function findNodeById(nodes: PlenaryNode[], id: string): PlenaryNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    if (node.slots) {
+      for (const children of Object.values(node.slots)) {
+        const hit = findNodeById(children, id);
+        if (hit) return hit;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The contenteditable mode for inline editing: `plaintext-only` where supported
+ * (assigning an unsupported value to the property throws per spec), else `true`
+ * — pasted markup is flattened on read either way.
+ */
+let editableMode: string | null = null;
+function getEditableMode(): string {
+  if (editableMode) return editableMode;
+  const probe = document.createElement("div");
+  try {
+    probe.contentEditable = "plaintext-only";
+    editableMode = "plaintext-only";
+  } catch {
+    editableMode = "true";
+  }
+  return editableMode;
+}
+
+/** A live inline-editing session on a text block's rendered element. */
+interface EditSession {
+  nodeId: string;
+  el: HTMLElement;
+  /** The committed content when editing began, to skip no-op edits. */
+  original: string;
+  onBlur: () => void;
 }
 
 /**
@@ -164,6 +217,10 @@ export function PlenaryBridge({
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<DropHint | null>(null);
   const consoleOrigin = useRef<string | null>(null);
+  // Nodes whose DOM must be rebuilt from the document on the next render (their
+  // key changes), because an inline edit mutated DOM React never tracked.
+  const [remountEpochs, setRemountEpochs] = useState<ReadonlyMap<string, number>>(new Map());
+  const editSession = useRef<EditSession | null>(null);
 
   // While the console is driving the preview, don't let a stray link or form
   // submit navigate the frame off the entry being edited.
@@ -178,11 +235,149 @@ export function PlenaryBridge({
     window.parent.postMessage({ plenary: true, v: PROTOCOL_VERSION, type, payload }, target);
   }, []);
 
+  /** End the inline-editing session: tear down, remount the node, send the change up. */
+  const endEdit = useCallback(
+    (commit: boolean) => {
+      const session = editSession.current;
+      if (!session) return;
+      editSession.current = null;
+      const { nodeId, el, original, onBlur } = session;
+      el.removeEventListener("blur", onBlur);
+      el.removeAttribute("contenteditable");
+      const text = (el.innerText ?? el.textContent ?? "").toString();
+      // Rebuild the node from the document: typing left DOM state React never saw.
+      setRemountEpochs((prev) => new Map(prev).set(nodeId, (prev.get(nodeId) ?? 0) + 1));
+      if (!commit || text === original) return;
+      // Apply locally first so the remounted node renders the new text at once;
+      // the console's render echo then arrives already matching.
+      setDraft((prev) => {
+        if (!prev) return prev;
+        const doc = prev.data[region] as PlenaryDocument | undefined;
+        if (!doc) return prev;
+        return { ...prev, data: { ...prev.data, [region]: patchDom(doc, nodeId, { content: text }) } };
+      });
+      send("edit", { nodeId, props: { content: text } } satisfies EditPayload);
+    },
+    [region, send],
+  );
+
   useEffect(() => {
     if (typeof window === "undefined" || window.parent === window) return; // not framed
 
+    // Report the page's content height so the console's artboard can size the
+    // iframe to the whole page (no inner scrollbar). Sent on init and, trailing-
+    // throttled, whenever the body's size changes; send() drops it until the
+    // console origin is known.
+    const reportSize = () => {
+      send("size", { height: Math.ceil(document.documentElement.scrollHeight) } satisfies SizePayload);
+    };
+    let sizeTimer: ReturnType<typeof setTimeout> | null = null;
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(() => {
+        if (sizeTimer) return;
+        sizeTimer = setTimeout(() => {
+          sizeTimer = null;
+          reportSize();
+        }, 150);
+      });
+      observer.observe(document.body);
+    }
+
+    // Artboard gestures performed over the page. The iframe consumes these
+    // events, so the console never sees them — forward them once connected:
+    // Ctrl/Cmd+wheel becomes a zoom request (page point included so the console
+    // can anchor the zoom at the cursor), and a middle-button drag becomes pan
+    // steps (the hand tool). Both are prevented locally: the page must neither
+    // scroll under a zoom gesture nor start autoscroll under a pan.
+    const onWheelGesture = (e: WheelEvent) => {
+      if (!consoleOrigin.current || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      send("wheel", { deltaY: e.deltaY, x: e.clientX, y: e.clientY } satisfies WheelPayload);
+    };
+    let panFrom: { x: number; y: number } | null = null;
+    const onPanStart = (e: PointerEvent) => {
+      if (!consoleOrigin.current || e.button !== 1) return;
+      panFrom = { x: e.clientX, y: e.clientY };
+      // Capture keeps the drag alive even when the pointer leaves the iframe.
+      try {
+        (e.target as Element | null)?.setPointerCapture?.(e.pointerId);
+      } catch {
+        /* capture is best-effort */
+      }
+    };
+    const onPanMove = (e: PointerEvent) => {
+      if (!panFrom) return;
+      // The middle button was released outside our reach (e.g. over browser chrome).
+      if ((e.buttons & 4) === 0) {
+        panFrom = null;
+        return;
+      }
+      send("pan", { dx: e.clientX - panFrom.x, dy: e.clientY - panFrom.y } satisfies PanPayload);
+      panFrom = { x: e.clientX, y: e.clientY };
+    };
+    const onPanEnd = (e: PointerEvent) => {
+      if (e.button === 1) panFrom = null;
+    };
+    // Middle-button autoscroll is a `mousedown` default, not a pointerdown one.
+    const onMiddleMouseDown = (e: MouseEvent) => {
+      if (consoleOrigin.current && e.button === 1) e.preventDefault();
+    };
+    // Editor shortcuts pressed while the frame has focus (clicking a block
+    // focuses the iframe, so the console's own keydown listener never fires).
+    // Forward only recognized shortcut combinations, preventing their default
+    // here — the frame must not run its own native undo or save dialog.
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Inside an inline-edit session, Escape cancels and Enter commits
+      // (Shift+Enter keeps the native line break); all other keys are native
+      // editing — never forwarded (the editable-target check below also holds).
+      const session = editSession.current;
+      if (session && session.el.contains(e.target as Node)) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          endEdit(false);
+        } else if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          endEdit(true);
+        }
+        return;
+      }
+      if (!consoleOrigin.current) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.isContentEditable ||
+          t instanceof HTMLInputElement ||
+          t instanceof HTMLTextAreaElement ||
+          t instanceof HTMLSelectElement)
+      )
+        return;
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      // A live text selection in the page keeps native copy/cut.
+      if (mod && (key === "c" || key === "x") && document.getSelection()?.isCollapsed === false)
+        return;
+      const forward = mod
+        ? ["z", "y", "s", "d", "c", "x", "v"].includes(key)
+        : key === "delete" || key === "backspace";
+      if (!forward) return;
+      e.preventDefault();
+      send("key", {
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+      } satisfies KeyPayload);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("wheel", onWheelGesture, { passive: false });
+    document.addEventListener("pointerdown", onPanStart);
+    document.addEventListener("pointermove", onPanMove);
+    document.addEventListener("pointerup", onPanEnd);
+    document.addEventListener("mousedown", onMiddleMouseDown);
+
     const onMessage = (e: MessageEvent) => {
-      if (!editorOrigins.includes(e.origin)) return;
+      if (!isAllowedEditorOrigin(editorOrigins, e.origin)) return;
       const msg = e.data as { plenary?: boolean; type?: string; payload?: unknown } | null;
       if (!msg || msg.plenary !== true) return;
 
@@ -190,14 +385,23 @@ export function PlenaryBridge({
         case "init":
           consoleOrigin.current = e.origin;
           setActive(true);
-          send("manifest", { components: getManifest() } satisfies ManifestPayload, e.origin);
+          send(
+            "manifest",
+            { components: getManifest(), theme: getTheme() } satisfies ManifestPayload,
+            e.origin,
+          );
+          reportSize();
           break;
         case "render":
           consoleOrigin.current = e.origin;
           setActive(true);
+          // A draft arriving mid-edit means the console changed the document
+          // (e.g. toolbar undo); it is authoritative — cancel the session.
+          endEdit(false);
           setDraft(msg.payload as RenderPayload);
           break;
         case "patch": {
+          endEdit(false);
           const p = msg.payload as PatchPayload;
           setDraft((prev) => {
             if (!prev) return prev;
@@ -217,12 +421,48 @@ export function PlenaryBridge({
     };
 
     window.addEventListener("message", onMessage);
-    // Announce readiness to every allowed console origin.
+    // Announce readiness to every allowed console origin. Exact origins are
+    // addressed directly; a wildcard pattern cannot be a postMessage target, so
+    // when any is configured the announce also goes out with target "*". That is
+    // safe for `hello` alone — it carries only version numbers — and everything
+    // after it is sent strictly to the matched origin of a validated `init`.
+    const hello = { protocolVersion: PROTOCOL_VERSION, sdkVersion };
     for (const origin of editorOrigins) {
-      send("hello", { protocolVersion: PROTOCOL_VERSION, sdkVersion }, origin);
+      if (!origin.includes("*")) send("hello", hello, origin);
     }
-    return () => window.removeEventListener("message", onMessage);
-  }, [editorOrigins, sdkVersion, region, send]);
+    if (hasWildcardPattern(editorOrigins)) send("hello", hello, "*");
+    return () => {
+      window.removeEventListener("message", onMessage);
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("wheel", onWheelGesture);
+      document.removeEventListener("pointerdown", onPanStart);
+      document.removeEventListener("pointermove", onPanMove);
+      document.removeEventListener("pointerup", onPanEnd);
+      document.removeEventListener("mousedown", onMiddleMouseDown);
+      observer?.disconnect();
+      if (sizeTimer) clearTimeout(sizeTimer);
+    };
+  }, [editorOrigins, sdkVersion, region, send, endEdit]);
+
+  const beginEdit = (nodeId: string, el: HTMLElement) => {
+    endEdit(true); // switching targets commits the previous session
+    const onBlur = () => endEdit(true);
+    el.setAttribute("contenteditable", getEditableMode());
+    el.addEventListener("blur", onBlur);
+    editSession.current = { nodeId, el, original: el.textContent ?? "", onBlur };
+    el.focus();
+  };
+
+  const onPreviewDoubleClick = (e: ReactMouseEvent) => {
+    const id = nodeIdFromEvent(e);
+    if (!id || !regionDoc) return;
+    // v1: inline editing is the built-in text block's `content` — its DOM is
+    // predictably marker > element > text node.
+    if (findNodeById(regionDoc.root, id)?.component !== "text") return;
+    const el = (e.target as HTMLElement).closest("[data-plenary-id]")
+      ?.firstElementChild as HTMLElement | null;
+    if (el) beginEdit(id, el);
+  };
 
   const isPaletteDrag = (e: ReactDragEvent) => e.dataTransfer.types.includes(DND_NEW);
 
@@ -254,13 +494,14 @@ export function PlenaryBridge({
         const id = nodeIdFromEvent(e);
         if (id) send("select", { nodeId: id });
       }}
+      onDoubleClick={onPreviewDoubleClick}
       onMouseOver={(e) => send("hover", { nodeId: nodeIdFromEvent(e) })}
       onMouseOut={() => send("hover", { nodeId: null })}
       onDragOver={onDragOver}
       onDrop={onDrop}
       onDragLeave={onDragLeave}
     >
-      {regionDoc ? renderDocumentSync(regionDoc, { annotate: true }) : null}
+      {regionDoc ? renderDocumentSync(regionDoc, { annotate: true, remountKeys: remountEpochs }) : null}
       {selectedId ? <HighlightOverlay nodeId={selectedId} variant="selected" /> : null}
       {hoverId && hoverId !== selectedId ? (
         <HighlightOverlay nodeId={hoverId} variant="hover" />

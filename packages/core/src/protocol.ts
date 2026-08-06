@@ -8,7 +8,12 @@
  * message not from the iframe's known origin. See PLAN.md § Preview bridge.
  */
 
-import type { PropDefinition, SlotDefinition } from "./registration.js";
+import type {
+  PropDefinition,
+  SlotDefinition,
+  StylePanel,
+  ThemeRegistration,
+} from "./registration.js";
 
 /** Current protocol version; negotiated in the handshake. Bumped on breaking changes. */
 export const PROTOCOL_VERSION = 1;
@@ -39,6 +44,8 @@ export interface ManifestComponent {
   props: PropDefinition[];
   slots: SlotDefinition[];
   category?: string;
+  /** Style panels the component exposes; absent means none. */
+  styles?: StylePanel[];
 }
 
 // --- Payloads -------------------------------------------------------------
@@ -56,9 +63,11 @@ export interface InitPayload {
   editorOrigin: string;
 }
 
-/** `manifest` — the full component catalog (built-ins + custom). */
+/** `manifest` — the full component catalog (built-ins + custom) and theme. */
 export interface ManifestPayload {
   components: ManifestComponent[];
+  /** The site's design tokens, when it registered any. */
+  theme?: ThemeRegistration;
 }
 
 /**
@@ -110,6 +119,61 @@ export interface CanvasDropPayload {
   target: CanvasDropTarget;
 }
 
+/**
+ * `size` — the page's full content height in CSS px, reported by the bridge on
+ * load and whenever it changes. The console's artboard sizes the preview iframe
+ * to it so the whole page is visible with no inner scrollbar.
+ */
+export interface SizePayload {
+  height: number;
+}
+
+/**
+ * `wheel` — a Ctrl/Cmd+wheel zoom gesture performed over the page. The iframe
+ * consumes wheel events, so the bridge forwards them for the console's artboard
+ * to zoom; `x`/`y` are the cursor in page (iframe-viewport) coordinates, which
+ * are the artboard's unscaled frame coordinates.
+ */
+export interface WheelPayload {
+  deltaY: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * `pan` — a middle-button drag step over the page (the hand tool). `dx`/`dy`
+ * are the pointer's movement since the last step, in page coordinates.
+ */
+export interface PanPayload {
+  dx: number;
+  dy: number;
+}
+
+/**
+ * `key` — an editor keyboard shortcut pressed while focus is inside the frame
+ * (clicking a block focuses the iframe, so the console's own listener never
+ * sees these). The bridge forwards only recognized shortcut combinations and
+ * prevents their default in the frame; the console dispatches them exactly as
+ * if they had been pressed on its window.
+ */
+export interface KeyPayload {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}
+
+/**
+ * `edit` — an in-place edit committed inside the frame (double-click inline
+ * text editing). The bridge has already applied it to its local draft; the
+ * console applies it to the real draft as one undoable step and its next
+ * `render` echo matches what the frame is showing.
+ */
+export interface EditPayload {
+  nodeId: string;
+  props: Record<string, unknown>;
+}
+
 // --- Messages -------------------------------------------------------------
 
 export type HelloMessage = PlenaryMessage<"hello", HelloPayload>;
@@ -121,6 +185,11 @@ export type SelectMessage = PlenaryMessage<"select", SelectPayload>;
 export type HoverMessage = PlenaryMessage<"hover", HoverPayload>;
 export type HighlightMessage = PlenaryMessage<"highlight", HighlightPayload>;
 export type CanvasDropMessage = PlenaryMessage<"canvasDrop", CanvasDropPayload>;
+export type SizeMessage = PlenaryMessage<"size", SizePayload>;
+export type WheelMessage = PlenaryMessage<"wheel", WheelPayload>;
+export type PanMessage = PlenaryMessage<"pan", PanPayload>;
+export type KeyMessage = PlenaryMessage<"key", KeyPayload>;
+export type EditMessage = PlenaryMessage<"edit", EditPayload>;
 
 /** Messages the bridge (iframe) sends up to the console. */
 export type IframeToConsoleMessage =
@@ -128,7 +197,12 @@ export type IframeToConsoleMessage =
   | ManifestMessage
   | SelectMessage
   | HoverMessage
-  | CanvasDropMessage;
+  | CanvasDropMessage
+  | SizeMessage
+  | WheelMessage
+  | PanMessage
+  | KeyMessage
+  | EditMessage;
 
 /** Messages the console sends down to the bridge (iframe). */
 export type ConsoleToIframeMessage =
@@ -151,6 +225,11 @@ export interface PlenaryMessagePayloads {
   hover: HoverPayload;
   highlight: HighlightPayload;
   canvasDrop: CanvasDropPayload;
+  size: SizePayload;
+  wheel: WheelPayload;
+  pan: PanPayload;
+  key: KeyPayload;
+  edit: EditPayload;
 }
 
 /** Every protocol message `type` string. */

@@ -78,6 +78,49 @@ describe("PlenaryBridge — handshake & security", () => {
     expect(hello[1]).toBe(CONSOLE); // targetOrigin, not "*"
   });
 
+  it("with a wildcard pattern, posts hello to '*' and accepts a matching origin", () => {
+    frame();
+    act(() => {
+      render(
+        <PlenaryBridge region="body" editorOrigins={["https://cms.plenary.test", "http://localhost:*"]}>
+          page
+        </PlenaryBridge>,
+      );
+    });
+    // Exact origins are addressed directly; the wildcard adds one "*" announce.
+    const helloTargets = postSpy.mock.calls
+      .filter(([msg]) => (msg as { type?: string }).type === "hello")
+      .map(([, target]) => target);
+    expect(helloTargets).toContain("https://cms.plenary.test");
+    expect(helloTargets).toContain("*");
+
+    // An init from an origin matching the wildcard activates the bridge...
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { plenary: true, v: PROTOCOL_VERSION, type: "init", payload: {} },
+          origin: "http://localhost:5173",
+        }),
+      );
+    });
+    // ...and the manifest reply targets that concrete origin, never "*".
+    const manifest = lastOf("manifest");
+    expect(manifest[1]).toBe("http://localhost:5173");
+  });
+
+  it("with a wildcard pattern, still ignores non-matching origins", () => {
+    frame();
+    act(() => {
+      render(
+        <PlenaryBridge region="body" editorOrigins={["http://localhost:*"]}>
+          page
+        </PlenaryBridge>,
+      );
+    });
+    deliver("render", { data: { body: draftDoc }, locale: "en" }, "http://localhost.evil.test");
+    expect(screen.getByText("page")).toBeTruthy(); // still inert
+  });
+
   it("ignores messages from a disallowed origin", () => {
     frame();
     act(() => {
@@ -116,6 +159,129 @@ describe("PlenaryBridge — protocol", () => {
     expect(names).toEqual(expect.arrayContaining(["box", "section", "text", "image"]));
   });
 
+  it("forwards Ctrl+wheel as a zoom gesture once connected, not before", () => {
+    // Before init: the gesture belongs to the page, not the console.
+    act(() => {
+      document.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, cancelable: true }));
+    });
+    expect(sentTypes()).not.toContain("wheel");
+
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    act(() => {
+      document.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, clientX: 40, clientY: 60, cancelable: true }),
+      );
+    });
+    const wheel = lastOf("wheel");
+    expect(wheel[0].payload).toEqual({ deltaY: -100, x: 40, y: 60 });
+    expect(wheel[1]).toBe(CONSOLE);
+
+    // A plain wheel (no modifier) is the page's own scroll — never forwarded.
+    act(() => {
+      document.dispatchEvent(new WheelEvent("wheel", { deltaY: 50, cancelable: true }));
+    });
+    expect(sentTypes().filter((t) => t === "wheel")).toHaveLength(1);
+  });
+
+  it("forwards middle-button drags as pan steps", () => {
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    act(() => {
+      document.dispatchEvent(new MouseEvent("pointerdown", { button: 1, clientX: 100, clientY: 100 }));
+      document.dispatchEvent(
+        new MouseEvent("pointermove", { buttons: 4, clientX: 112, clientY: 92 }),
+      );
+    });
+    const pan = lastOf("pan");
+    expect(pan[0].payload).toEqual({ dx: 12, dy: -8 });
+
+    // After release, moves stop panning.
+    act(() => {
+      document.dispatchEvent(new MouseEvent("pointerup", { button: 1 }));
+      document.dispatchEvent(new MouseEvent("pointermove", { buttons: 0, clientX: 150, clientY: 90 }));
+    });
+    expect(sentTypes().filter((t) => t === "pan")).toHaveLength(1);
+  });
+
+  it("forwards editor shortcuts once connected, preventing their default", () => {
+    // Before init: keys belong to the page.
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true }));
+    });
+    expect(sentTypes()).not.toContain("key");
+
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    const undo = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true });
+    act(() => {
+      document.dispatchEvent(undo);
+    });
+    const key = lastOf("key");
+    expect(key[0].payload).toEqual({ key: "z", ctrlKey: true, metaKey: false, shiftKey: false });
+    expect(key[1]).toBe(CONSOLE);
+    expect(undo.defaultPrevented).toBe(true); // the frame's native undo must not run
+
+    // Delete without a modifier is also an editor shortcut (remove block).
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", cancelable: true }));
+    });
+    expect(lastOf("key")[0].payload.key).toBe("Delete");
+
+    // A plain letter is the page's own — never forwarded.
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", cancelable: true }));
+    });
+    expect(sentTypes().filter((t) => t === "key")).toHaveLength(2);
+  });
+
+  it("forwards copy/cut/paste, but leaves copy to the page while text is selected", () => {
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, shiftKey: true, cancelable: true }));
+    });
+    expect(lastOf("key")[0].payload).toEqual({ key: "v", ctrlKey: true, metaKey: false, shiftKey: true });
+
+    // Select some page text: Ctrl+C now belongs to the page's native copy.
+    const p = document.createElement("p");
+    p.textContent = "copy me";
+    document.body.appendChild(p);
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    window.getSelection()!.addRange(range);
+    const copy = new KeyboardEvent("keydown", { key: "c", ctrlKey: true, cancelable: true });
+    act(() => {
+      document.dispatchEvent(copy);
+    });
+    expect(sentTypes().filter((t) => t === "key")).toHaveLength(1);
+    expect(copy.defaultPrevented).toBe(false);
+
+    // Selection cleared: Ctrl+C is the editor's copy-block again.
+    window.getSelection()!.removeAllRanges();
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, cancelable: true }));
+    });
+    expect(lastOf("key")[0].payload.key).toBe("c");
+    p.remove();
+  });
+
+  it("does not forward shortcuts typed into an editable element", () => {
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(sentTypes()).not.toContain("key");
+    input.remove();
+  });
+
+  it("reports the page's content height on init", () => {
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    const size = lastOf("size");
+    expect(size[1]).toBe(CONSOLE);
+    expect(size[0].payload.height).toBeGreaterThanOrEqual(0);
+  });
+
   it("renders the draft dom on render, taking over from the page", () => {
     deliver("render", { data: { body: draftDoc }, locale: "en" });
     expect(screen.queryByText("page")).toBeNull();
@@ -135,6 +301,53 @@ describe("PlenaryBridge — protocol", () => {
     deliver("patch", { nodeId: "t1", props: { content: "Patched" } });
     expect(screen.getByRole("heading", { name: "Patched" })).toBeTruthy();
     expect(screen.queryByText("Hello Draft")).toBeNull();
+  });
+
+  it("double-click starts an inline text edit; blur commits it as an edit message", () => {
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+    let heading = screen.getByRole("heading", { name: "Hello Draft" });
+    fireEvent.doubleClick(heading);
+    expect(heading.getAttribute("contenteditable")).toBeTruthy();
+
+    // Blur with nothing changed: the session ends without a message.
+    fireEvent.blur(heading);
+    expect(sentTypes()).not.toContain("edit");
+    expect(screen.getByRole("heading", { name: "Hello Draft" }).getAttribute("contenteditable")).toBeNull();
+
+    heading = screen.getByRole("heading", { name: "Hello Draft" });
+    fireEvent.doubleClick(heading);
+    heading.textContent = "Rewritten";
+    fireEvent.blur(heading);
+    expect(lastOf("edit")[0].payload).toEqual({ nodeId: "t1", props: { content: "Rewritten" } });
+    // The frame applied the edit locally: the remounted node shows the new text.
+    const after = screen.getByRole("heading", { name: "Rewritten" });
+    expect(after.getAttribute("contenteditable")).toBeNull();
+  });
+
+  it("Enter commits an inline edit; Escape cancels and restores the document's text", () => {
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+    let heading = screen.getByRole("heading", { name: "Hello Draft" });
+    fireEvent.doubleClick(heading);
+    heading.textContent = "Committed";
+    fireEvent.keyDown(heading, { key: "Enter" });
+    expect(lastOf("edit")[0].payload).toEqual({ nodeId: "t1", props: { content: "Committed" } });
+
+    heading = screen.getByRole("heading", { name: "Committed" });
+    fireEvent.doubleClick(heading);
+    heading.textContent = "Scrapped";
+    fireEvent.keyDown(heading, { key: "Escape" });
+    expect(sentTypes().filter((t) => t === "edit")).toHaveLength(1); // no second edit
+    expect(screen.getByRole("heading", { name: "Committed" })).toBeTruthy();
+  });
+
+  it("an incoming render cancels an active inline edit (the console is authoritative)", () => {
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+    const heading = screen.getByRole("heading", { name: "Hello Draft" });
+    fireEvent.doubleClick(heading);
+    heading.textContent = "Half-typed";
+    deliver("render", { data: { body: draftDoc }, locale: "en" });
+    expect(sentTypes()).not.toContain("edit");
+    expect(screen.getByRole("heading", { name: "Hello Draft" })).toBeTruthy();
   });
 
   it("reports hover with a node id and null on out", () => {

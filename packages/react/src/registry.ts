@@ -1,4 +1,8 @@
-import type { ComponentRegistration, ManifestComponent } from "@plenary/core";
+import type {
+  ComponentRegistration,
+  ManifestComponent,
+  ThemeRegistration,
+} from "@plenary/core";
 import type { PlenaryComponent, RegisteredComponent } from "./types.js";
 import { Box } from "./components/Box.js";
 import { Section } from "./components/Section.js";
@@ -15,6 +19,7 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
       category: "Layout",
       props: [{ key: "className", type: "text" }],
       slots: [{ name: "children", label: "Content" }],
+      styles: ["layout", "size", "background", "css"],
     },
   },
   {
@@ -30,6 +35,7 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
         { key: "gap", type: "number", defaultValue: 16 },
         { key: "className", type: "text" },
       ],
+      styles: ["size", "background", "css"],
     },
   },
   {
@@ -61,6 +67,7 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
           },
         },
       ],
+      styles: ["size", "typography", "css"],
     },
   },
   {
@@ -74,6 +81,7 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
         { key: "alt", type: "text" },
         { key: "variant", type: "text" },
       ],
+      styles: ["size", "css"],
     },
   },
 ];
@@ -85,6 +93,7 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
  */
 export class Registry {
   private components = new Map<string, RegisteredComponent>();
+  private theme: ThemeRegistration | undefined;
 
   constructor() {
     for (const b of BUILTINS) this.register(b.component, b.registration);
@@ -94,6 +103,21 @@ export class Registry {
   register(component: PlenaryComponent, registration: ComponentRegistration): this {
     this.components.set(registration.key, { component, registration });
     return this;
+  }
+
+  /**
+   * Declare the site's design tokens. Each token mirrors a CSS custom property
+   * the site's stylesheet defines (`--<name>`); the editor stores references
+   * (`var(--<name>)`), so the tokens must actually exist in the site's CSS for
+   * styled pages to render.
+   */
+  registerTheme(theme: ThemeRegistration): this {
+    this.theme = theme;
+    return this;
+  }
+
+  getTheme(): ThemeRegistration | undefined {
+    return this.theme;
   }
 
   get(key: string): RegisteredComponent | undefined {
@@ -113,6 +137,7 @@ export class Registry {
       props: r.props ?? [],
       slots: r.slots ?? [],
       category: r.category,
+      styles: r.styles,
     }));
   }
 }
@@ -124,10 +149,20 @@ export function register(component: PlenaryComponent, registration: ComponentReg
   return registry.register(component, registration);
 }
 
+/** Declare the site's design tokens (see Registry.registerTheme). */
+export function registerTheme(theme: ThemeRegistration): Registry {
+  return registry.registerTheme(theme);
+}
+
 /** Namespace mirroring the design brief's `Plenary.register(...)` surface. */
-export const Plenary = { register };
+export const Plenary = { register, registerTheme };
 
 /** The manifest of every registered component (built-ins + custom). */
 export function getManifest(): ManifestComponent[] {
   return registry.manifest();
+}
+
+/** The site's registered design tokens, if any. */
+export function getTheme(): ThemeRegistration | undefined {
+  return registry.getTheme();
 }
