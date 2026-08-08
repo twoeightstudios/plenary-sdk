@@ -1,0 +1,120 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+}));
+
+import { revalidatePath, revalidateTag } from "next/cache";
+import { createRevalidateHandler } from "../src/index.js";
+
+const SECRET = "s3cret";
+
+function deliver(body: Record<string, unknown>, secret = SECRET): Request {
+  return new Request("https://site.example.com/api/revalidate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-plenary-secret": secret },
+    body: JSON.stringify(body),
+  });
+}
+
+function entryEvent(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    event: "entry.published",
+    delivery_id: "d1",
+    occurred_at: "2026-07-30T18:22:41Z",
+    webhook: { id: "w1", name: "Revalidate" },
+    model: { id: "m1", key: "blog-post" },
+    entry: { id: "e1", site_key: "main", slug: "hello-world", path: "/news", status: "published" },
+    actor: { type: "user", id: "u1", label: "pat@example.com" },
+    changed: ["data.title", "status"],
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.mocked(revalidatePath).mockClear();
+  vi.mocked(revalidateTag).mockClear();
+});
+
+describe("createRevalidateHandler", () => {
+  it("revalidates folder path + slug by default", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET });
+    const res = await handler(deliver(entryEvent()));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ revalidated: true, paths: ["/news/hello-world"] });
+    expect(revalidatePath).toHaveBeenCalledWith("/news/hello-world");
+  });
+
+  it("joins a root-folder entry as /slug", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET });
+    const body = entryEvent({ entry: { id: "e1", slug: "about", path: "/" } });
+    const res = await handler(deliver(body));
+    expect(await res.json()).toMatchObject({ paths: ["/about"] });
+  });
+
+  it("skips slugless entries (singletons) when unmapped", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET });
+    const body = entryEvent({ entry: { id: "e1" }, model: { id: "m2", key: "global-settings" } });
+    const res = await handler(deliver(body));
+    expect(await res.json()).toMatchObject({ revalidated: true, paths: [] });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("a paths mapping replaces the default", async () => {
+    const handler = createRevalidateHandler({
+      secret: SECRET,
+      paths: {
+        "blog-post": ({ entry }) => ["/blog", `/blog/${entry.slug}`],
+        "global-settings": "/",
+      },
+    });
+    const res = await handler(deliver(entryEvent()));
+    expect(await res.json()).toMatchObject({ paths: ["/blog", "/blog/hello-world"] });
+    expect(revalidatePath).toHaveBeenCalledTimes(2);
+  });
+
+  it("filters on the events option", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET, events: ["entry.published"] });
+    const res = await handler(deliver(entryEvent({ event: "entry.updated" })));
+    expect(await res.json()).toMatchObject({ revalidated: false, ignored: "entry.updated" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("revalidates cache tags when enabled", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET, tags: true });
+    await handler(deliver(entryEvent()));
+    expect(revalidateTag).toHaveBeenCalledWith("plenary:model:blog-post");
+    expect(revalidateTag).toHaveBeenCalledWith("plenary:entry:e1");
+    expect(revalidateTag).toHaveBeenCalledWith("plenary:entry:hello-world");
+  });
+
+  it("dry-runs webhook.test without touching the cache", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET });
+    const res = await handler(deliver(entryEvent({ event: "webhook.test" })));
+    expect(await res.json()).toMatchObject({ test: true, paths: ["/news/hello-world"] });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("ignores form payloads", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET });
+    const res = await handler(
+      deliver({
+        event: "form.submitted",
+        delivery_id: "d2",
+        occurred_at: "2026-07-30T18:22:41Z",
+        webhook: { id: "w1" },
+        form: { id: "f1", key: "contact" },
+        form_entry: { id: "fe1" },
+      }),
+    );
+    expect(await res.json()).toMatchObject({ revalidated: false, ignored: "form.submitted" });
+  });
+
+  it("answers 401 to a bad secret so the delivery fails fast", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET });
+    const res = await handler(deliver(entryEvent(), "wrong"));
+    expect(res.status).toBe(401);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});

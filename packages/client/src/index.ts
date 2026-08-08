@@ -17,6 +17,24 @@ export {
   PlenaryForbiddenError,
   errorFromResponse,
 } from "./errors.js";
+export {
+  ENTRY_WEBHOOK_EVENTS,
+  WEBHOOK_TEST_EVENT,
+  PlenaryWebhookError,
+  verifyWebhookSecret,
+  parseWebhookPayload,
+  parseWebhookRequest,
+  isEntryWebhookPayload,
+  isFormWebhookPayload,
+  type EntryWebhookEvent,
+  type WebhookActor,
+  type WebhookEntryRef,
+  type WebhookFormEntryRef,
+  type EntryWebhookPayload,
+  type FormWebhookPayload,
+  type WebhookPayload,
+  type ParseWebhookOptions,
+} from "./webhook.js";
 export type {
   ClientConfig,
   Entry,

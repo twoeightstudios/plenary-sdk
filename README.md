@@ -11,6 +11,7 @@ builder.
 | [`@plenary/core`](packages/core) | Types only: DOM nodes, component registration, prop definitions, and the postMessage protocol. Zero deps, no runtime. |
 | [`@plenary/client`](packages/client) | Framework-free API client: content fetch + public form submission + query builder. *(Phase 2)* |
 | [`@plenary/react`](packages/react) | React renderer, component registry, built-in components, and the preview bridge. *(Phase 4–5)* |
+| [`@plenary/next`](packages/next) | Next.js glue: webhook → cache revalidation handlers (App + Pages Router) and cache-tagged fetch. |
 
 ## Develop
 
