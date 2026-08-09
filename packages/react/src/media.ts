@@ -8,6 +8,8 @@ export interface MediaValue {
   /** Present when the value was already resolved (carries a URL). */
   url?: string;
   variants?: Record<string, string>;
+  /** Server-hydrated URL of the block's one-off variant spec (Image block). */
+  variant_url?: string;
   width?: number;
   height?: number;
 }
@@ -18,6 +20,8 @@ export interface ResolvedMedia {
   url: string;
   alt: string;
   variants: Record<string, string>;
+  /** Server-hydrated URL of the block's one-off variant spec (Image block). */
+  variant_url?: string;
   caption?: string;
   width?: number;
   height?: number;
@@ -54,6 +58,7 @@ export function toResolvedMedia(
       url: value.url,
       alt: value.alt ?? value.caption ?? "",
       variants: value.variants ?? {},
+      variant_url: value.variant_url,
       caption: value.caption,
       width: value.width,
       height: value.height,
@@ -66,6 +71,7 @@ export function toResolvedMedia(
       url: detail.original_url,
       alt: value.alt ?? detail.label ?? detail.description ?? "",
       variants: readyVariants(detail),
+      variant_url: value.variant_url,
       caption: value.caption,
       width: detail.width,
       height: detail.height,
@@ -78,6 +84,7 @@ export function toResolvedMedia(
       url: "",
       alt: value.alt ?? value.caption ?? "",
       variants: {},
+      variant_url: value.variant_url,
       caption: value.caption,
     };
   }

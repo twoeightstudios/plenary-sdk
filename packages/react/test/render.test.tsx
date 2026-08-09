@@ -5,6 +5,7 @@ import type { PlenaryDocument } from "@plenary/core";
 import type { MediaDetail, PlenaryClient } from "@plenary/client";
 import {
   renderDocument,
+  renderDocumentSync,
   register,
   registerTheme,
   type RenderContext,
@@ -201,14 +202,26 @@ describe("renderDocument — media resolution", () => {
     expect(out).toContain('alt="Photo"');
   });
 
-  it("selects a named variant URL", async () => {
+  it("prefers the server-hydrated variant_url over the original", async () => {
     const doc: PlenaryDocument = {
       version: 1,
       root: [
-        { id: "img", component: "image", props: { media: { media_id: "m1" }, variant: "card" } },
+        {
+          id: "img",
+          component: "image",
+          props: { media: { media_id: "m1", variant_url: "/media/m1/abc123.webp" }, width: 800 },
+        },
       ],
     };
-    expect(await html(doc, { client })).toContain('src="/media/m1/card.webp"');
+    expect(await html(doc, { client })).toContain('src="/media/m1/abc123.webp"');
+  });
+
+  it("falls back to the original when no variant_url is hydrated", async () => {
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [{ id: "img", component: "image", props: { media: { media_id: "m1" }, width: 800 } }],
+    };
+    expect(await html(doc, { client })).toContain('src="/media/m1/original.png"');
   });
 
   it("renders no img when media cannot be resolved (no client)", async () => {
@@ -217,5 +230,23 @@ describe("renderDocument — media resolution", () => {
       root: [{ id: "img", component: "image", props: { media: { media_id: "m1" } } }],
     };
     expect(await html(doc)).not.toContain("<img");
+  });
+});
+
+describe("editor placeholder for a media-less Image", () => {
+  const doc: PlenaryDocument = {
+    version: 1,
+    root: [{ id: "img", component: "image", props: {} }],
+  };
+
+  it("shows on annotated (editor-preview) renders", () => {
+    const out = renderToStaticMarkup(renderDocumentSync(doc, { annotate: true }) as ReactNode);
+    expect(out).toContain("data-plenary-image-placeholder");
+  });
+
+  it("renders nothing on published renders", async () => {
+    const out = await html(doc);
+    expect(out).not.toContain("data-plenary-image-placeholder");
+    expect(out).not.toContain("<img");
   });
 });

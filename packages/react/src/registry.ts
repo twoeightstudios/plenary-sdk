@@ -77,9 +77,18 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
       label: "Image",
       category: "Content",
       props: [
-        { key: "media", type: "image" },
-        { key: "alt", type: "text" },
-        { key: "variant", type: "text" },
+        // Alt is a block prop (below), so the media picker shows only the
+        // asset itself — not its own alt/caption sub-fields.
+        { key: "media", type: "image", ui: { show_alt_caption: false } },
+        { key: "alt", type: "text", ui: { label: "Alt Text" } },
+        // A one-off variant spec for this placement. The server enqueues the
+        // matching variant on save and hydrates `media.variant_url` on read;
+        // with no dimensions set, the original renders. Labels say "output"
+        // (pixels served) to keep these apart from the Styles tab's layout Size.
+        { key: "width", type: "number", ui: { label: "Max Width (px)" } },
+        { key: "height", type: "number", ui: { label: "Max Height (px)" } },
+        { key: "quality", type: "number", ui: { label: "Quality (%)" } },
+        { key: "crop", type: "boolean", ui: { label: "Crop to fill" } },
       ],
       styles: ["size", "css"],
     },

@@ -150,6 +150,10 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
 
   const { component: Component, registration } = found;
   const props = effectiveProps(node, registration, opts.mediaDetails);
+  // Annotated renders are editor previews; the flag lets components show
+  // editor-only affordances (e.g. the Image empty-state placeholder) that a
+  // published render must not.
+  if (opts.annotate) props.editor = true;
 
   // The `children` slot becomes React children; every other slot is delivered
   // via a `slots` prop record of already-rendered nodes.
