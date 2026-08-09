@@ -4,6 +4,8 @@ import type {
   ReadOptions,
   ListOptions,
   ListResult,
+  PublicFormDefinition,
+  FormSubmitOptions,
   FormSubmitResult,
   MediaDetail,
 } from "./types.js";
@@ -31,11 +33,17 @@ export interface PlenaryClient {
     opts?: ListOptions,
   ): Promise<ListResult<TData>>;
 
+  /**
+   * Fetch a form's render-safe definition — the field list a renderer needs,
+   * readable with a public delivery key.
+   */
+  getForm(formKey: string): Promise<PublicFormDefinition>;
+
   /** Submit a public form. */
   submitForm(
     formKey: string,
     data: Record<string, unknown>,
-    opts?: Pick<ReadOptions, "locale" | "siteKey">,
+    opts?: FormSubmitOptions,
   ): Promise<FormSubmitResult>;
 
   /**
@@ -111,19 +119,30 @@ export function createClient(config: ClientConfig): PlenaryClient {
       return result;
     },
 
+    async getForm(formKey: string) {
+      const { data } = await request<PublicFormDefinition>(
+        "GET",
+        `/api/v1/forms/${encodeURIComponent(formKey)}`,
+        new URLSearchParams(),
+      );
+      return data;
+    },
+
     async submitForm(
       formKey: string,
       data: Record<string, unknown>,
-      opts: Pick<ReadOptions, "locale" | "siteKey"> = {},
+      opts: FormSubmitOptions = {},
     ) {
       const params = new URLSearchParams();
       params.set("site_key", opts.siteKey ?? base.siteKey);
-      params.set("locale", opts.locale ?? base.locale);
+      const body: Record<string, unknown> = { data };
+      if (opts.website !== undefined) body.website = opts.website;
+      if (opts.ts !== undefined) body.ts = opts.ts;
       const { data: result } = await request<FormSubmitResult>(
         "POST",
-        `/api/v1/forms/${encodeURIComponent(formKey)}/submissions`,
+        `/api/v1/forms/${encodeURIComponent(formKey)}/entries`,
         params,
-        { data },
+        body,
       );
       return result;
     },

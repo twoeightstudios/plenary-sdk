@@ -1,7 +1,7 @@
 /**
  * @plenary/react — the DOM renderer, component registry, and built-in
- * components (Box/Section/Text/Image/Video) for rendering a Page's `dom` tree.
- * Custom components register on top of the built-ins. The preview bridge
+ * components (Box/Section/Text/Image/Video/Form) for rendering a Page's `dom`
+ * tree. Custom components register on top of the built-ins. The preview bridge
  * lands in Phase 5.
  */
 
@@ -26,6 +26,7 @@ export { Section, type SectionProps } from "./components/Section.js";
 export { Text, type TextProps } from "./components/Text.js";
 export { Image, type ImageProps } from "./components/Image.js";
 export { Video, type VideoProps } from "./components/Video.js";
+export { Form, type FormProps } from "./components/Form.js";
 export { Placeholder, type PlaceholderProps } from "./components/Placeholder.js";
 export {
   resolveMedia,
@@ -33,6 +34,12 @@ export {
   type MediaValue,
   type ResolvedMedia,
 } from "./media.js";
+export { toResolvedForm, type FormValue, type ResolvedForm } from "./form.js";
+export {
+  PlenaryProvider,
+  usePlenaryClient,
+  type PlenaryProviderProps,
+} from "./context.js";
 export type {
   PlenaryComponent,
   RegisteredComponent,

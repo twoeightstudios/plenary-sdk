@@ -357,6 +357,36 @@ describe("PlenaryBridge — protocol", () => {
     fireEvent.mouseOut(screen.getByRole("heading", { name: "Hello Draft" }));
     expect(lastOf("hover")[0].payload).toEqual({ nodeId: null });
   });
+
+  it("selects and hovers a video block from its player element", () => {
+    // Regression: the editor render must NOT disable pointer events on the
+    // <video> — its annotation wrapper is display:contents, so the element is
+    // the only thing that can receive (and bubble) the canvas's mouse events.
+    // Inertness comes from hiding the native controls instead.
+    // (The controls badge also mounts here and measures; jsdom lacks CSS.escape.)
+    vi.stubGlobal("CSS", { escape: (s: string) => s });
+    const videoDoc: PlenaryDocument = {
+      version: 1,
+      root: [
+        {
+          id: "v1",
+          component: "video",
+          props: { media: { media_id: "m1", url: "/media/m1/original.mp4" }, controls: true },
+        },
+      ],
+    };
+    deliver("render", { data: { body: videoDoc }, locale: "en" });
+    const video = document.querySelector("video");
+    if (!video) throw new Error("video element not rendered");
+    expect(video.style.pointerEvents).not.toBe("none");
+    expect(video.hasAttribute("controls")).toBe(false); // editor hides controls
+
+    fireEvent.mouseOver(video);
+    expect(lastOf("hover")[0].payload).toEqual({ nodeId: "v1" });
+    fireEvent.click(video);
+    expect(lastOf("select")[0].payload).toEqual({ nodeId: "v1" });
+    vi.unstubAllGlobals();
+  });
 });
 
 describe("PlenaryBridge — navigation lock", () => {
@@ -521,5 +551,32 @@ describe("PlenaryBridge — highlight overlay", () => {
     deliver("highlight", { selectedId: "t1", hoverId: "t1" });
     expect(outlines()).toHaveLength(1);
     expect(outline()?.style.outline).toBe("2px solid #4f46e5");
+  });
+
+  function badge(): HTMLElement | null {
+    return document.querySelector("[data-plenary-video-controls-badge]");
+  }
+  const videoNode = (props: Record<string, unknown>) => ({
+    version: 1,
+    root: [
+      {
+        id: "v1",
+        component: "video",
+        props: { media: { media_id: "m1", url: "/media/m1/original.mp4" }, ...props },
+      },
+    ],
+  });
+
+  it("badges a video that will show controls on the published page", () => {
+    deliver("render", { data: { body: videoNode({ controls: true }) }, locale: "en" });
+    expect(badge()).toBeTruthy();
+    // Anchored inside the block's bottom-left corner (box: top 100, height 50).
+    expect(badge()?.style.top).toBe(`${100 + 50 - 26}px`);
+    expect(badge()?.style.pointerEvents).toBe("none");
+  });
+
+  it("draws no badge when the player's controls are off", () => {
+    deliver("render", { data: { body: videoNode({ controls: false }) }, locale: "en" });
+    expect(badge()).toBeNull();
   });
 });

@@ -233,6 +233,91 @@ describe("renderDocument — media resolution", () => {
   });
 });
 
+describe("renderDocument — form resolution", () => {
+  const definition = {
+    key: "contact",
+    name: "Contact",
+    fields: [{ key: "email", name: "Email", type: "email" as const, required: true }],
+  };
+
+  function registerFormProbe(seen: { value?: unknown }) {
+    function FormProbe(props: Record<string, unknown>) {
+      seen.value = props.target;
+      return <div>form-probe</div>;
+    }
+    register(FormProbe, {
+      key: "form-probe",
+      label: "Form Probe",
+      props: [{ key: "target", type: "form" }],
+    });
+  }
+
+  it("resolves a form_key to its definition via the client, alongside media", async () => {
+    const seen: { value?: unknown } = {};
+    registerFormProbe(seen);
+    const client = {
+      getForm: async () => definition,
+      getMedia: async () => ({ media_id: "m1", original_url: "/media/m1/o.png" }),
+    } as unknown as PlenaryClient;
+
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [
+        { id: "f", component: "form-probe", props: { target: { form_key: "contact" } } },
+        { id: "img", component: "image", props: { media: { media_id: "m1" } } },
+      ],
+    };
+    const out = await html(doc, { client });
+    expect(seen.value).toEqual({ form_key: "contact", definition });
+    expect(out).toContain('src="/media/m1/o.png"');
+  });
+
+  it("keeps an inlined definition without fetching (preview path)", async () => {
+    const seen: { value?: unknown } = {};
+    registerFormProbe(seen);
+    let fetched = false;
+    const client = {
+      getForm: async () => {
+        fetched = true;
+        return definition;
+      },
+    } as unknown as PlenaryClient;
+
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [
+        {
+          id: "f",
+          component: "form-probe",
+          props: { target: { form_key: "contact", definition } },
+        },
+      ],
+    };
+    await html(doc, { client });
+    expect(fetched).toBe(false);
+    expect(seen.value).toEqual({ form_key: "contact", definition });
+  });
+
+  it("resolves to a null definition when the fetch fails or there is no client", async () => {
+    const seen: { value?: unknown } = {};
+    registerFormProbe(seen);
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [{ id: "f", component: "form-probe", props: { target: { form_key: "gone" } } }],
+    };
+    await html(doc);
+    expect(seen.value).toEqual({ form_key: "gone", definition: null });
+
+    const failing = {
+      getForm: async () => {
+        throw new Error("404");
+      },
+    } as unknown as PlenaryClient;
+    await html(doc, { client: failing });
+    expect(seen.value).toEqual({ form_key: "gone", definition: null });
+  });
+});
+
 describe("editor placeholder for a media-less Image", () => {
   const doc: PlenaryDocument = {
     version: 1,

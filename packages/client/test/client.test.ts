@@ -65,17 +65,47 @@ describe("createClient — requests", () => {
     expect(media.original_url).toBe("/media/m1/o.png");
   });
 
-  it("posts form submissions to the forms endpoint with a data body", async () => {
-    const { fetch, calls } = stubFetch(200, { ok: true, id: "sub_1" });
+  it("fetches a form definition by key without site or locale params", async () => {
+    const definition = {
+      key: "contact",
+      name: "Contact",
+      fields: [{ key: "email", name: "Email", type: "email", required: true }],
+    };
+    const { fetch, calls } = stubFetch(200, definition);
+    const form = await createClient(config(fetch)).getForm("contact");
+
+    expect(calls[0]!.url).toBe("https://cms.example.com/api/v1/forms/contact?");
+    expect(form).toEqual(definition);
+  });
+
+  it("posts form entries to the entries endpoint with a data body and no locale", async () => {
+    const { fetch, calls } = stubFetch(202, { ok: true, id: "sub_1" });
     const result = await createClient(config(fetch)).submitForm("contact", {
       email: "a@b.com",
     });
 
     const { url, init } = calls[0]!;
-    expect(url).toContain("/api/v1/forms/contact/submissions?");
+    expect(url).toContain("/api/v1/forms/contact/entries?");
+    expect(url).toContain("site_key=main");
+    expect(url).not.toContain("locale=");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual({ data: { email: "a@b.com" } });
     expect(result).toEqual({ ok: true, id: "sub_1" });
+  });
+
+  it("includes honeypot and time-trap keys as top-level siblings of data", async () => {
+    const { fetch, calls } = stubFetch(202, { ok: true, id: "sub_2" });
+    await createClient(config(fetch)).submitForm(
+      "contact",
+      { email: "a@b.com" },
+      { website: "", ts: "tok.abc" },
+    );
+
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
+      data: { email: "a@b.com" },
+      website: "",
+      ts: "tok.abc",
+    });
   });
 });
 

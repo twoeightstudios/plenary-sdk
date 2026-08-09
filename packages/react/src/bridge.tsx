@@ -502,6 +502,9 @@ export function PlenaryBridge({
       onDragLeave={onDragLeave}
     >
       {regionDoc ? renderDocumentSync(regionDoc, { annotate: true, remountKeys: remountEpochs }) : null}
+      {regionDoc
+        ? videoControlsBadgeIds(regionDoc).map((id) => <VideoControlsBadge key={id} nodeId={id} />)
+        : null}
       {selectedId ? <HighlightOverlay nodeId={selectedId} variant="selected" /> : null}
       {hoverId && hoverId !== selectedId ? (
         <HighlightOverlay nodeId={hoverId} variant="hover" />
@@ -554,14 +557,14 @@ const OUTLINE_STYLE: Record<"selected" | "hover", CSSProperties> = {
   hover: { outline: "1px dashed #818cf8" },
 };
 
-function HighlightOverlay({ nodeId, variant }: { nodeId: string; variant: "selected" | "hover" }) {
+// An overlay is positioned in viewport coordinates, so it goes stale as soon
+// as the block moves — a scroll, a resize, an image finishing loading, or an
+// edit that reflows the page above it. Re-measuring every frame tracks all of
+// those without enumerating them; state changes only when the box actually
+// does, so a still page costs one measurement per frame and no re-render.
+function useNodeRect(nodeId: string): DOMRect | null {
   const [rect, setRect] = useState<DOMRect | null>(null);
 
-  // The outline is positioned in viewport coordinates, so it goes stale as soon
-  // as the block moves — a scroll, a resize, an image finishing loading, or an
-  // edit that reflows the page above it. Re-measuring every frame tracks all of
-  // those without enumerating them; state changes only when the box actually
-  // does, so a still page costs one measurement per frame and no re-render.
   useEffect(() => {
     let frame = 0;
     const measure = () => {
@@ -576,6 +579,11 @@ function HighlightOverlay({ nodeId, variant }: { nodeId: string; variant: "selec
     return () => cancelAnimationFrame(frame);
   }, [nodeId]);
 
+  return rect;
+}
+
+function HighlightOverlay({ nodeId, variant }: { nodeId: string; variant: "selected" | "hover" }) {
+  const rect = useNodeRect(nodeId);
   if (!rect) return null;
   return (
     <div
@@ -590,5 +598,66 @@ function HighlightOverlay({ nodeId, variant }: { nodeId: string; variant: "selec
         zIndex: 2147483647,
       }}
     />
+  );
+}
+
+/**
+ * Ids of video nodes whose published player will show native controls. The
+ * editor render hides them (a controls-less video lets clicks bubble to
+ * selection), so the canvas draws a cosmetic badge instead — the hint that
+ * the real page will have a control bar. Fidelity note: the renderer does not
+ * merge registration defaults into props, so only an explicit truthy
+ * `controls` counts, exactly like the published render. Media-less nodes show
+ * the placeholder, which carries its own glyph.
+ */
+function videoControlsBadgeIds(doc: PlenaryDocument): string[] {
+  const ids: string[] = [];
+  const walk = (nodes: PlenaryNode[]): void => {
+    for (const node of nodes) {
+      if (node.component === "video" && node.props?.controls && node.props?.media) ids.push(node.id);
+      for (const children of Object.values(node.slots ?? {})) walk(children);
+    }
+  };
+  walk(doc.root);
+  return ids;
+}
+
+/**
+ * A miniature control-bar chip drawn over a video block's bottom-left corner.
+ * Purely cosmetic (pointer-events none) and drawn outside the annotated tree,
+ * so node styles and selection behavior are untouched.
+ */
+function VideoControlsBadge({ nodeId }: { nodeId: string }) {
+  const rect = useNodeRect(nodeId);
+  // On a tiny player the chip would cover the content it hints at.
+  if (!rect || rect.width < 96 || rect.height < 48) return null;
+
+  const glyph = (d: string) => (
+    <svg key={d} width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+  return (
+    <div
+      data-plenary-video-controls-badge=""
+      style={{
+        position: "fixed",
+        left: rect.left + 8,
+        top: rect.bottom - 26,
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "4px 9px",
+        borderRadius: 9999,
+        background: "rgba(0,0,0,0.65)",
+        color: "#fff",
+        pointerEvents: "none",
+        zIndex: 2147483646, // just under the highlight outlines
+      }}
+    >
+      {glyph("M8 5v14l11-7z") /* play */}
+      {glyph("M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z") /* volume */}
+      {glyph("M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z") /* fullscreen */}
+    </div>
   );
 }

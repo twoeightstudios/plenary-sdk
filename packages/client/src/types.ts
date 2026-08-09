@@ -116,6 +116,66 @@ export interface ListResult<TData = Record<string, unknown>> {
   total?: number;
 }
 
+/** Field types a form model may contain (server allow-list; see docs/FORMS.md). */
+export type PublicFormFieldType =
+  | "text"
+  | "number"
+  | "boolean"
+  | "date"
+  | "time"
+  | "datetime"
+  | "email"
+  | "url"
+  | "phone"
+  | "select"
+  | "multi_select"
+  | "tags"
+  | "object"
+  | "list"
+  | "json";
+
+/**
+ * One field of a render-safe form definition. `settings`, `ui`, and `validation`
+ * are omitted by the server when empty rather than shipped as `{}`.
+ */
+export interface PublicFormField {
+  key: string;
+  name: string;
+  type: PublicFormFieldType;
+  required: boolean;
+  settings?: Record<string, unknown>;
+  ui?: Record<string, unknown>;
+  validation?: Record<string, unknown>;
+}
+
+/**
+ * The render-safe form definition from `GET /api/v1/forms/{form_key}` — the one
+ * model-shaped thing a public delivery key may read. Never includes ids,
+ * timestamps, site assignments, private fields, or fields hidden in their `ui`.
+ */
+export interface PublicFormDefinition {
+  key: string;
+  name: string;
+  description?: string;
+  fields: PublicFormField[];
+  /** Anti-spam time-trap token; when present, echo it back on submit as `ts`. */
+  ts?: string;
+}
+
+/** Options for {@link PlenaryClient.submitForm}. */
+export interface FormSubmitOptions {
+  /** Override the client's site for this call. */
+  siteKey?: string;
+  /**
+   * Honeypot value — the reserved `website` field a rendered form keeps hidden.
+   * Send it verbatim (normally the empty string); a non-empty value marks the
+   * entry as spam server-side.
+   */
+  website?: string;
+  /** Time-trap token from {@link PublicFormDefinition.ts}, echoed back verbatim. */
+  ts?: string;
+}
+
 /** Acknowledgement returned by {@link PlenaryClient.submitForm}. */
 export interface FormSubmitResult {
   ok: boolean;

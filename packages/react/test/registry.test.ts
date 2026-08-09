@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { Registry, registry, getManifest } from "../src/index.js";
 
 describe("registry", () => {
-  it("seeds the four built-ins", () => {
-    for (const key of ["box", "section", "text", "image"]) {
+  it("seeds the built-ins", () => {
+    for (const key of ["box", "section", "text", "image", "video", "form"]) {
       expect(registry.get(key)).toBeDefined();
     }
   });
@@ -31,6 +31,24 @@ describe("registry", () => {
       props: [{ key: "title", type: "text" }],
       slots: [],
     });
+  });
+
+  it("carries form-typed props and visibleWhen through the manifest", () => {
+    const local = new Registry();
+    local.register(() => null, {
+      key: "probe",
+      label: "Probe",
+      props: [
+        { key: "form", type: "form" },
+        { key: "redirectUrl", type: "url", visibleWhen: { prop: "onSuccess", equals: "redirect" } },
+      ],
+    });
+
+    const probe = local.manifest().find((m) => m.name === "probe");
+    expect(probe?.props).toEqual([
+      { key: "form", type: "form" },
+      { key: "redirectUrl", type: "url", visibleWhen: { prop: "onSuccess", equals: "redirect" } },
+    ]);
   });
 
   it("normalizes built-ins with name=key and array props/slots", () => {

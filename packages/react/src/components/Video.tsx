@@ -60,9 +60,18 @@ function VideoPlaceholder({ className, style }: { className?: string; style?: CS
  * published page — but in the editor preview it renders a placeholder, so a
  * Video block with no media assigned can still be seen and selected.
  *
- * Editor previews render the player inert: pointer events are disabled so
- * canvas clicks select the block instead of toggling playback, and autoplay
- * is suppressed so nothing plays while editing.
+ * Editor previews render the player inert: the native controls are hidden so
+ * a canvas click selects the block instead of toggling playback (a video
+ * without controls ignores clicks, and the events bubble to the bridge's
+ * selection handler — pointer-events must stay on, or the node would be
+ * unhoverable since its annotation wrapper has no box of its own), and
+ * autoplay is suppressed so nothing plays while editing.
+ *
+ * A replaced element renders at the file's intrinsic pixel size by default,
+ * which overflows any smaller container (e.g. a section column) — so the
+ * responsive default `max-width: 100%; height: auto` is baked in. The Style
+ * tab still wins: its compiled sheet applies with `!important`, and explicit
+ * inline `style` values override the defaults via merge order.
  */
 export function Video({
   media,
@@ -82,18 +91,20 @@ export function Video({
     return editor ? <VideoPlaceholder className={className} style={style} /> : null;
   }
 
+  const baseStyle: CSSProperties = { maxWidth: "100%", height: "auto", ...style };
+
   return (
     <video
       src={url}
       poster={poster?.url || undefined}
-      controls={controls}
+      controls={editor ? false : controls}
       autoPlay={editor ? false : autoplay}
       loop={loop}
       muted={muted}
       playsInline={playsinline}
       preload={preload}
       className={className}
-      style={editor ? { ...style, pointerEvents: "none" } : style}
+      style={baseStyle}
     />
   );
 }

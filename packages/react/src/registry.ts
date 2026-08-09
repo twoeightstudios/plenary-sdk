@@ -9,8 +9,9 @@ import { Section } from "./components/Section.js";
 import { Text } from "./components/Text.js";
 import { Image } from "./components/Image.js";
 import { Video } from "./components/Video.js";
+import { Form } from "./components/Form.js";
 
-/** The five primitives, pre-registered so they behave like any custom component. */
+/** The built-in primitives, pre-registered so they behave like any custom component. */
 const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistration }[] = [
   {
     component: Box,
@@ -125,6 +126,48 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
         },
       ],
       styles: ["size", "css"],
+    },
+  },
+  {
+    component: Form,
+    registration: {
+      key: "form",
+      label: "Form",
+      category: "Content",
+      props: [
+        { key: "form", type: "form", ui: { label: "Form" } },
+        { key: "showTitle", type: "boolean", ui: { label: "Show Form Title" } },
+        { key: "submitLabel", type: "text", defaultValue: "Submit", ui: { label: "Submit Button Label" } },
+        {
+          key: "onSuccess",
+          type: "select",
+          // Required: a non-required select offers an empty "None" choice,
+          // which is meaningless here — the block always does one of the two.
+          required: true,
+          defaultValue: "message",
+          ui: { label: "After Submit" },
+          settings: {
+            options: [
+              { value: "message", label: "Show a success message" },
+              { value: "redirect", label: "Redirect to a page" },
+            ],
+          },
+        },
+        {
+          key: "successMessage",
+          type: "text",
+          defaultValue: "Thanks! Your submission has been received.",
+          ui: { label: "Success Message", control: "textarea" },
+          visibleWhen: { prop: "onSuccess", equals: "message" },
+        },
+        {
+          key: "redirectUrl",
+          type: "url",
+          ui: { label: "Redirect URL" },
+          visibleWhen: { prop: "onSuccess", equals: "redirect" },
+        },
+      ],
+      styles: ["layout", "size", "typography", "css"],
     },
   },
 ];

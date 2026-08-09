@@ -8,7 +8,9 @@
 /**
  * Field types allowed as an editable prop: every content field type **except**
  * `object` and `computed`. `list` carries `fields` for repeating groups (e.g. a
- * Hero's `slides`); `tags` remains the scalar-string repeating type.
+ * Hero's `slides`); `tags` remains the scalar-string repeating type. `form` is
+ * builder-only (not a content field type): a picker of the site's forms, whose
+ * value is `{ form_key }` and which the renderer resolves to a definition.
  */
 export type PropFieldType =
   | "text"
@@ -22,6 +24,7 @@ export type PropFieldType =
   | "image"
   | "file"
   | "reference"
+  | "form"
   | "email"
   | "url"
   | "select"
@@ -41,6 +44,12 @@ export interface PropDefinition {
   settings?: Record<string, unknown>;
   /** Maps to field-ui config (widget, placeholder, …). */
   ui?: Record<string, unknown>;
+  /**
+   * Show this prop's input only while a sibling prop equals a value (exact
+   * equality). Purely a Properties-tab affordance — the prop still exists on
+   * the node and still reaches the component.
+   */
+  visibleWhen?: { prop: string; equals: unknown };
 }
 
 /** A named child region a component exposes for nesting other nodes. */

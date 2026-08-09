@@ -1,5 +1,5 @@
 import { createElement, Fragment, Suspense, type ReactNode } from "react";
-import type { PlenaryClient, MediaDetail } from "@plenary/client";
+import type { PlenaryClient, MediaDetail, PublicFormDefinition } from "@plenary/client";
 import {
   STYLE_PROP_FOR_BREAKPOINT,
   compileNodeCss,
@@ -13,6 +13,7 @@ import {
 import { registry } from "./registry.js";
 import { Placeholder } from "./components/Placeholder.js";
 import { toResolvedMedia, type MediaValue } from "./media.js";
+import { toResolvedForm, type FormValue } from "./form.js";
 import type { RenderContext } from "./types.js";
 
 const MEDIA_PROP_TYPES = new Set(["image", "file"]);
@@ -20,6 +21,11 @@ const MEDIA_PROP_TYPES = new Set(["image", "file"]);
 /** Prop keys of a registration whose values are media pointers. */
 function mediaPropKeys(reg: ComponentRegistration): string[] {
   return (reg.props ?? []).filter((p) => MEDIA_PROP_TYPES.has(p.type)).map((p) => p.key);
+}
+
+/** Prop keys of a registration whose values are form pointers. */
+function formPropKeys(reg: ComponentRegistration): string[] {
+  return (reg.props ?? []).filter((p) => p.type === "form").map((p) => p.key);
 }
 
 function walkNodes(nodes: PlenaryNode[], visit: (n: PlenaryNode) => void): void {
@@ -65,11 +71,47 @@ async function resolveMediaDetails(
   return map;
 }
 
-/** Node props with media-typed values replaced by their resolved shape. */
+/**
+ * Batch-fetch the render-safe definition for every form referenced by a
+ * form-typed prop, so nodes can then be rendered synchronously. Values already
+ * carrying a definition (the preview inlines them), and all fetches, are
+ * skipped when there is no client.
+ */
+async function resolveFormDefinitions(
+  document: PlenaryDocument,
+  client: PlenaryClient | undefined,
+): Promise<Map<string, PublicFormDefinition>> {
+  const map = new Map<string, PublicFormDefinition>();
+  if (!client) return map;
+
+  const keys = new Set<string>();
+  walkNodes(document.root, (node) => {
+    const reg = registry.get(node.component)?.registration;
+    if (!reg) return;
+    for (const key of formPropKeys(reg)) {
+      const val = node.props[key] as FormValue | undefined;
+      if (val && val.form_key && val.definition === undefined) keys.add(val.form_key);
+    }
+  });
+
+  await Promise.all(
+    [...keys].map(async (formKey) => {
+      try {
+        map.set(formKey, await client.getForm(formKey));
+      } catch {
+        // Degrade to an unresolved value (deleted/inactive form, wrong site).
+      }
+    }),
+  );
+  return map;
+}
+
+/** Node props with media- and form-typed values replaced by their resolved shape. */
 function effectiveProps(
   node: PlenaryNode,
   reg: ComponentRegistration,
   mediaDetails: Map<string, MediaDetail>,
+  formDefinitions: Map<string, PublicFormDefinition>,
 ): Record<string, unknown> {
   const props: Record<string, unknown> = { ...node.props };
   // Editor styles render through the compiled per-node stylesheet, never as
@@ -80,6 +122,12 @@ function effectiveProps(
     const val = props[key] as MediaValue | undefined;
     if (val) {
       props[key] = toResolvedMedia(val, val.media_id ? mediaDetails.get(val.media_id) : undefined);
+    }
+  }
+  for (const key of formPropKeys(reg)) {
+    const val = props[key] as FormValue | undefined;
+    if (val) {
+      props[key] = toResolvedForm(val, val.form_key ? formDefinitions.get(val.form_key) : undefined);
     }
   }
   return props;
@@ -108,6 +156,7 @@ function compileStyles(
 
 interface RenderOptions {
   mediaDetails: Map<string, MediaDetail>;
+  formDefinitions: Map<string, PublicFormDefinition>;
   /** Wrap each node with a `data-plenary-id` marker (preview-bridge mode). */
   annotate?: boolean;
   /** Nodes with compiled styles — wrapped even outside annotate mode. */
@@ -149,7 +198,7 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
   }
 
   const { component: Component, registration } = found;
-  const props = effectiveProps(node, registration, opts.mediaDetails);
+  const props = effectiveProps(node, registration, opts.mediaDetails, opts.formDefinitions);
   // Annotated renders are editor previews; the flag lets components show
   // editor-only affordances (e.g. the Image empty-state placeholder) that a
   // published render must not.
@@ -176,6 +225,8 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
 export interface SyncRenderOptions {
   /** Pre-fetched media detail, keyed by media_id (empty resolves nothing). */
   mediaDetails?: Map<string, MediaDetail>;
+  /** Pre-fetched form definitions, keyed by form key (empty resolves nothing). */
+  formDefinitions?: Map<string, PublicFormDefinition>;
   /** Wrap nodes with `data-plenary-id` markers (for the preview bridge). */
   annotate?: boolean;
   /** Per-node remount epochs — see RenderOptions.remountKeys. */
@@ -201,6 +252,7 @@ export function renderDocumentSync(
   const { css, styledIds } = compileStyles(document, resolveCutoffs(registry.getTheme()));
   const renderOpts: RenderOptions = {
     mediaDetails: opts.mediaDetails ?? new Map(),
+    formDefinitions: opts.formDefinitions ?? new Map(),
     annotate: opts.annotate,
     styledIds,
     remountKeys: opts.remountKeys,
@@ -214,21 +266,25 @@ export function renderDocumentSync(
 }
 
 /**
- * Render a whole document to a React tree. Resolves media first (a batched
- * async pass), then walks the tree synchronously. Wrapped in Suspense so lazy
- * (`React.lazy` / `next/dynamic`) custom components are SSR-safe.
+ * Render a whole document to a React tree. Resolves media and form definitions
+ * first (batched async passes), then walks the tree synchronously. Wrapped in
+ * Suspense so lazy (`React.lazy` / `next/dynamic`) custom components are
+ * SSR-safe.
  */
 export async function renderDocument(
   document: PlenaryDocument,
   ctx: RenderContext = {},
 ): Promise<ReactNode> {
-  const mediaDetails = await resolveMediaDetails(document, ctx.client);
-  return renderDocumentSync(document, { mediaDetails });
+  const [mediaDetails, formDefinitions] = await Promise.all([
+    resolveMediaDetails(document, ctx.client),
+    resolveFormDefinitions(document, ctx.client),
+  ]);
+  return renderDocumentSync(document, { mediaDetails, formDefinitions });
 }
 
 export interface PlenaryPageProps {
   document: PlenaryDocument;
-  /** Client used to resolve media props (optional). */
+  /** Client used to resolve media and form props (optional). */
   client?: PlenaryClient;
 }
 
