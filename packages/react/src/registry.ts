@@ -8,8 +8,9 @@ import { Box } from "./components/Box.js";
 import { Section } from "./components/Section.js";
 import { Text } from "./components/Text.js";
 import { Image } from "./components/Image.js";
+import { Video } from "./components/Video.js";
 
-/** The four primitives, pre-registered so they behave like any custom component. */
+/** The five primitives, pre-registered so they behave like any custom component. */
 const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistration }[] = [
   {
     component: Box,
@@ -89,6 +90,39 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
         { key: "height", type: "number", ui: { label: "Max Height (px)" } },
         { key: "quality", type: "number", ui: { label: "Quality (%)" } },
         { key: "crop", type: "boolean", ui: { label: "Crop to fill" } },
+      ],
+      styles: ["size", "css"],
+    },
+  },
+  {
+    component: Video,
+    registration: {
+      key: "video",
+      label: "Video",
+      category: "Content",
+      props: [
+        // The source file is served as uploaded — no transcoding — so the
+        // picker pins to the library's video type. Alt/caption sub-fields are
+        // hidden like the Image block's: the player has no use for them.
+        { key: "media", type: "file", ui: { label: "Video", media_type: "video", show_alt_caption: false } },
+        { key: "poster", type: "image", ui: { label: "Poster Image", show_alt_caption: false } },
+        { key: "controls", type: "boolean", defaultValue: true },
+        { key: "autoplay", type: "boolean", ui: { label: "Autoplay (browsers require Muted)" } },
+        { key: "loop", type: "boolean" },
+        { key: "muted", type: "boolean" },
+        { key: "playsinline", type: "boolean", defaultValue: true, ui: { label: "Plays Inline" } },
+        {
+          key: "preload",
+          type: "select",
+          defaultValue: "metadata",
+          settings: {
+            options: [
+              { value: "none", label: "None" },
+              { value: "metadata", label: "Metadata" },
+              { value: "auto", label: "Auto" },
+            ],
+          },
+        },
       ],
       styles: ["size", "css"],
     },
