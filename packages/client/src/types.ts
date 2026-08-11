@@ -151,7 +151,7 @@ export interface PublicFormField {
 /**
  * The render-safe form definition from `GET /api/v1/forms/{form_key}` — the one
  * model-shaped thing a public delivery key may read. Never includes ids,
- * timestamps, site assignments, private fields, or fields hidden in their `ui`.
+ * timestamps, site assignments, private fields, or hidden fields.
  */
 export interface PublicFormDefinition {
   key: string;
