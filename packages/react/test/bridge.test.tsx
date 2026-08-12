@@ -579,4 +579,14 @@ describe("PlenaryBridge — highlight overlay", () => {
     deliver("render", { data: { body: videoNode({ controls: false }) }, locale: "en" });
     expect(badge()).toBeNull();
   });
+
+  it("draws no badge over a deleted asset's placeholder", () => {
+    deliver("render", {
+      data: {
+        body: videoNode({ controls: true, media: { media_id: "gone", missing: true } }),
+      },
+      locale: "en",
+    });
+    expect(badge()).toBeNull();
+  });
 });

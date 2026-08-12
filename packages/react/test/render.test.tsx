@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import type { PlenaryDocument } from "@plenary/core";
-import type { MediaDetail, PlenaryClient } from "@plenary/client";
+import { PlenaryNotFoundError, type MediaDetail, type PlenaryClient } from "@plenary/client";
 import {
   renderDocument,
   renderDocumentSync,
@@ -231,6 +231,25 @@ describe("renderDocument — media resolution", () => {
     };
     expect(await html(doc)).not.toContain("<img");
   });
+
+  it("renders no img for a deleted asset, even with a hydrated variant_url", async () => {
+    const gone = {
+      getMedia: async () => {
+        throw new PlenaryNotFoundError("media_not_found");
+      },
+    } as unknown as PlenaryClient;
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [
+        {
+          id: "img",
+          component: "image",
+          props: { media: { media_id: "gone", variant_url: "/media/gone/abc.webp" }, width: 800 },
+        },
+      ],
+    };
+    expect(await html(doc, { client: gone })).not.toContain("<img");
+  });
 });
 
 describe("renderDocument — form resolution", () => {
@@ -333,5 +352,68 @@ describe("editor placeholder for a media-less Image", () => {
     const out = await html(doc);
     expect(out).not.toContain("data-plenary-image-placeholder");
     expect(out).not.toContain("<img");
+  });
+});
+
+describe("editor placeholder for a deleted asset", () => {
+  const doc: PlenaryDocument = {
+    version: 1,
+    root: [
+      {
+        id: "img",
+        component: "image",
+        props: { media: { media_id: "gone", missing: true } },
+      },
+    ],
+  };
+
+  it("shows the missing-asset placeholder, not the empty-state one", () => {
+    const out = renderToStaticMarkup(renderDocumentSync(doc, { annotate: true }) as ReactNode);
+    expect(out).toContain("data-plenary-image-missing");
+    expect(out).not.toContain("data-plenary-image-placeholder");
+  });
+
+  it("renders nothing on published renders", async () => {
+    const out = await html(doc);
+    expect(out).not.toContain("data-plenary-image-missing");
+    expect(out).not.toContain("<img");
+  });
+});
+
+describe("Video with a deleted asset", () => {
+  const doc = (props: Record<string, unknown>): PlenaryDocument => ({
+    version: 1,
+    root: [{ id: "vid", component: "video", props }],
+  });
+
+  it("shows the missing-asset placeholder in the editor, not the empty-state one", () => {
+    const out = renderToStaticMarkup(
+      renderDocumentSync(doc({ media: { media_id: "gone", missing: true } }), {
+        annotate: true,
+      }) as ReactNode,
+    );
+    expect(out).toContain("data-plenary-video-missing");
+    expect(out).not.toContain("data-plenary-video-placeholder");
+  });
+
+  it("renders nothing on published renders", async () => {
+    const out = await html(doc({ media: { media_id: "gone", missing: true } }));
+    expect(out).not.toContain("data-plenary-video-missing");
+    expect(out).not.toContain("<video");
+  });
+
+  it("still plays with a deleted poster, just without one", () => {
+    const out = renderToStaticMarkup(
+      renderDocumentSync(
+        doc({
+          media: { media_id: "v1", url: "/media/v1/original.mp4" },
+          poster: { media_id: "gone", missing: true },
+        }),
+        { annotate: true },
+      ) as ReactNode,
+    );
+    expect(out).toContain('src="/media/v1/original.mp4"');
+    expect(out).not.toContain("poster=");
+    expect(out).not.toContain("data-plenary-video-missing");
   });
 });

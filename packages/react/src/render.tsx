@@ -1,5 +1,10 @@
 import { createElement, Fragment, Suspense, type ReactNode } from "react";
-import type { PlenaryClient, MediaDetail, PublicFormDefinition } from "@plenary/client";
+import {
+  PlenaryNotFoundError,
+  type PlenaryClient,
+  type MediaDetail,
+  type PublicFormDefinition,
+} from "@plenary/client";
 import {
   STYLE_PROP_FOR_BREAKPOINT,
   compileNodeCss,
@@ -41,13 +46,18 @@ function walkNodes(nodes: PlenaryNode[], visit: (n: PlenaryNode) => void): void 
  * Batch-fetch the detail for every bare `media_id` referenced by a media-typed
  * prop, so nodes can then be rendered synchronously. Values already carrying a
  * URL, and all fetches, are skipped when there is no client.
+ *
+ * A 404 is reported separately from a failed fetch: it means the asset was
+ * deleted while entries still point at it, and such a value must not fall back
+ * to the URLs it carries (see `toResolvedMedia`).
  */
 async function resolveMediaDetails(
   document: PlenaryDocument,
   client: PlenaryClient | undefined,
-): Promise<Map<string, MediaDetail>> {
-  const map = new Map<string, MediaDetail>();
-  if (!client) return map;
+): Promise<{ details: Map<string, MediaDetail>; missing: Set<string> }> {
+  const details = new Map<string, MediaDetail>();
+  const missing = new Set<string>();
+  if (!client) return { details, missing };
 
   const ids = new Set<string>();
   walkNodes(document.root, (node) => {
@@ -62,13 +72,14 @@ async function resolveMediaDetails(
   await Promise.all(
     [...ids].map(async (id) => {
       try {
-        map.set(id, await client.getMedia(id));
-      } catch {
-        // Degrade to an unresolved value (e.g. a public key may not read media).
+        details.set(id, await client.getMedia(id));
+      } catch (err) {
+        // Anything else degrades to an unresolved value (e.g. a network blip).
+        if (err instanceof PlenaryNotFoundError) missing.add(id);
       }
     }),
   );
-  return map;
+  return { details, missing };
 }
 
 /**
@@ -111,6 +122,7 @@ function effectiveProps(
   node: PlenaryNode,
   reg: ComponentRegistration,
   mediaDetails: Map<string, MediaDetail>,
+  missingMedia: Set<string>,
   formDefinitions: Map<string, PublicFormDefinition>,
 ): Record<string, unknown> {
   const props: Record<string, unknown> = { ...node.props };
@@ -121,7 +133,11 @@ function effectiveProps(
   for (const key of mediaPropKeys(reg)) {
     const val = props[key] as MediaValue | undefined;
     if (val) {
-      props[key] = toResolvedMedia(val, val.media_id ? mediaDetails.get(val.media_id) : undefined);
+      props[key] = toResolvedMedia(
+        val,
+        val.media_id ? mediaDetails.get(val.media_id) : undefined,
+        val.media_id ? missingMedia.has(val.media_id) : false,
+      );
     }
   }
   for (const key of formPropKeys(reg)) {
@@ -156,6 +172,8 @@ function compileStyles(
 
 interface RenderOptions {
   mediaDetails: Map<string, MediaDetail>;
+  /** Media ids whose asset was deleted — their values render as missing. */
+  missingMedia: Set<string>;
   formDefinitions: Map<string, PublicFormDefinition>;
   /** Wrap each node with a `data-plenary-id` marker (preview-bridge mode). */
   annotate?: boolean;
@@ -198,7 +216,13 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
   }
 
   const { component: Component, registration } = found;
-  const props = effectiveProps(node, registration, opts.mediaDetails, opts.formDefinitions);
+  const props = effectiveProps(
+    node,
+    registration,
+    opts.mediaDetails,
+    opts.missingMedia,
+    opts.formDefinitions,
+  );
   // Annotated renders are editor previews; the flag lets components show
   // editor-only affordances (e.g. the Image empty-state placeholder) that a
   // published render must not.
@@ -225,6 +249,8 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
 export interface SyncRenderOptions {
   /** Pre-fetched media detail, keyed by media_id (empty resolves nothing). */
   mediaDetails?: Map<string, MediaDetail>;
+  /** Media ids known to be deleted. The console marks preview values instead. */
+  missingMedia?: Set<string>;
   /** Pre-fetched form definitions, keyed by form key (empty resolves nothing). */
   formDefinitions?: Map<string, PublicFormDefinition>;
   /** Wrap nodes with `data-plenary-id` markers (for the preview bridge). */
@@ -252,6 +278,7 @@ export function renderDocumentSync(
   const { css, styledIds } = compileStyles(document, resolveCutoffs(registry.getTheme()));
   const renderOpts: RenderOptions = {
     mediaDetails: opts.mediaDetails ?? new Map(),
+    missingMedia: opts.missingMedia ?? new Set(),
     formDefinitions: opts.formDefinitions ?? new Map(),
     annotate: opts.annotate,
     styledIds,
@@ -275,11 +302,15 @@ export async function renderDocument(
   document: PlenaryDocument,
   ctx: RenderContext = {},
 ): Promise<ReactNode> {
-  const [mediaDetails, formDefinitions] = await Promise.all([
+  const [media, formDefinitions] = await Promise.all([
     resolveMediaDetails(document, ctx.client),
     resolveFormDefinitions(document, ctx.client),
   ]);
-  return renderDocumentSync(document, { mediaDetails, formDefinitions });
+  return renderDocumentSync(document, {
+    mediaDetails: media.details,
+    missingMedia: media.missing,
+    formDefinitions,
+  });
 }
 
 export interface PlenaryPageProps {

@@ -608,13 +608,17 @@ function HighlightOverlay({ nodeId, variant }: { nodeId: string; variant: "selec
  * the real page will have a control bar. Fidelity note: the renderer does not
  * merge registration defaults into props, so only an explicit truthy
  * `controls` counts, exactly like the published render. Media-less nodes show
- * the placeholder, which carries its own glyph.
+ * the placeholder, which carries its own glyph — as do nodes whose asset was
+ * deleted, where the published page renders no player to hint at either.
  */
 function videoControlsBadgeIds(doc: PlenaryDocument): string[] {
   const ids: string[] = [];
   const walk = (nodes: PlenaryNode[]): void => {
     for (const node of nodes) {
-      if (node.component === "video" && node.props?.controls && node.props?.media) ids.push(node.id);
+      const media = node.props?.media as { missing?: boolean } | undefined;
+      if (node.component === "video" && node.props?.controls && media && !media.missing) {
+        ids.push(node.id);
+      }
       for (const children of Object.values(node.slots ?? {})) walk(children);
     }
   };

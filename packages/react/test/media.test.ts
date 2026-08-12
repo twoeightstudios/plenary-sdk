@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { MediaDetail, PlenaryClient } from "@plenary/client";
+import { PlenaryNotFoundError, type MediaDetail, type PlenaryClient } from "@plenary/client";
 import { toResolvedMedia, resolveMedia } from "../src/index.js";
 
 const detail: MediaDetail = {
@@ -62,6 +62,26 @@ describe("toResolvedMedia", () => {
     expect(toResolvedMedia(null)).toBeNull();
     expect(toResolvedMedia({})).toBeNull();
   });
+
+  it("reports a deleted asset as missing, dropping the urls it carried", () => {
+    const r = toResolvedMedia(
+      { media_id: "gone", alt: "A", url: "/media/gone/original.png", variant_url: "/media/gone/abc.webp" },
+      null,
+      true,
+    );
+    expect(r).toEqual({
+      media_id: "gone",
+      url: "",
+      alt: "A",
+      variants: {},
+      caption: undefined,
+      missing: true,
+    });
+  });
+
+  it("honours a missing flag the console set on the value", () => {
+    expect(toResolvedMedia({ media_id: "gone", missing: true })?.missing).toBe(true);
+  });
 });
 
 describe("resolveMedia", () => {
@@ -86,5 +106,16 @@ describe("resolveMedia", () => {
   it("does not fetch when no client is given", async () => {
     const r = await resolveMedia({ media_id: "m1" });
     expect(r?.url).toBe("");
+  });
+
+  it("marks the value missing when the asset is gone (404)", async () => {
+    const gone = {
+      getMedia: async () => {
+        throw new PlenaryNotFoundError("media_not_found");
+      },
+    } as unknown as PlenaryClient;
+    const r = await resolveMedia({ media_id: "m1", variant_url: "/media/m1/abc.webp" }, gone);
+    expect(r).toMatchObject({ media_id: "m1", url: "", missing: true });
+    expect(r?.variant_url).toBeUndefined();
   });
 });
