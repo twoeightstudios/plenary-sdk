@@ -1,6 +1,6 @@
 {
   "name": "@plenary/next",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Plenary Next.js integration: webhook revalidation handlers and cache-tagged fetch.",
   "type": "module",
   "sideEffects": false,
@@ -39,5 +39,6 @@
     "next": "^15.5.12",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
-  }
+  },
+  "license": "MIT"
 }

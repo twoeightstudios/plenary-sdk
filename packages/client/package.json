@@ -1,6 +1,6 @@
 {
   "name": "@plenary/client",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Plenary framework-free API client: content fetch, form submission, and query builder. (Phase 2)",
   "type": "module",
   "sideEffects": false,
@@ -14,7 +14,9 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
@@ -23,5 +25,6 @@
   },
   "dependencies": {
     "@plenary/core": "workspace:*"
-  }
+  },
+  "license": "MIT"
 }

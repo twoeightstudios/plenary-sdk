@@ -1,6 +1,6 @@
 {
   "name": "@plenary/react",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Plenary React renderer, component registry, built-in components, and preview bridge.",
   "type": "module",
   "sideEffects": false,
@@ -16,7 +16,9 @@
       "import": "./dist/bridge.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
@@ -39,5 +41,6 @@
     "jsdom": "^25.0.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
-  }
+  },
+  "license": "MIT"
 }
