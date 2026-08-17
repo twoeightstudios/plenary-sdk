@@ -1,5 +1,5 @@
 /**
- * Webhook consumer helpers: the payload types Plenary POSTs (docs/WEBHOOKS.md)
+ * Webhook consumer helpers: the payload types Plenary POSTs
  * and framework-neutral verification/parsing. Plenary does not sign requests
  * yet; verification is a shared-secret comparison against a header or query
  * parameter. When HMAC signing ships, it slots in here without changing the

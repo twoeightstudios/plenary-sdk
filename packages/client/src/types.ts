@@ -7,7 +7,7 @@ export interface ClientConfig {
   siteKey: string;
   /** Public delivery API key; sent as the `X-API-KEY` header. */
   apiKey: string;
-  /** Default locale, always sent as `?locale=` (per CONTENT_API.md). */
+  /** Default locale, always sent as `?locale=`. */
   locale: string;
   /** Optional fetch implementation (defaults to global `fetch`). */
   fetch?: typeof fetch;
@@ -31,7 +31,7 @@ export interface Entry<TData = Record<string, unknown>> {
    * Content folder placement. `folder_id` is the containing folder (null at the
    * model root); `path` is that folder's directory path ("/" at the root), and
    * excludes the entry's own slug. Shared across an entry's translations. Route
-   * on both `path` and `slug` — see the Directory Path section of CONTENT_API.md.
+   * on both `path` and `slug`.
    */
   folder_id: string | null;
   path: string;
@@ -116,7 +116,7 @@ export interface ListResult<TData = Record<string, unknown>> {
   total?: number;
 }
 
-/** Field types a form model may contain (server allow-list; see docs/FORMS.md). */
+/** Field types a form model may contain (enforced by the server's allow-list). */
 export type PublicFormFieldType =
   | "text"
   | "number"

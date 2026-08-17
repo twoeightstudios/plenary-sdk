@@ -1,8 +1,8 @@
 /**
  * @plenary/react — the DOM renderer, component registry, and built-in
  * components (Box/Section/Text/Image/Video/Form) for rendering a Page's `dom`
- * tree. Custom components register on top of the built-ins. The preview bridge
- * lands in Phase 5.
+ * tree. Custom components register on top of the built-ins; the preview bridge
+ * lives in the `./bridge` export.
  */
 
 export {

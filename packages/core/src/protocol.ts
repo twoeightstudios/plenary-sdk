@@ -5,7 +5,7 @@
  *
  * Origin discipline is the security model: the bridge ignores any message whose
  * origin is not in its configured `editorOrigins`, and the console ignores any
- * message not from the iframe's known origin. See PLAN.md § Preview bridge.
+ * message not from the iframe's known origin.
  */
 
 import type {
