@@ -120,6 +120,28 @@ export interface CanvasDropPayload {
 }
 
 /**
+ * `canvasDragOver` / `canvasDragDrop` — where a palette drag currently is over
+ * the rendered preview, in the framed page's own CSS pixel space (the console
+ * has already undone the artboard's zoom).
+ *
+ * The console reports this rather than the page reading the drag itself: the
+ * browser delivers no drag events over a cross-origin iframe — not to the frame,
+ * and not to the page around it — so a preview on the customer's own origin
+ * never sees the drag at all. The console catches it over its own artboard and
+ * forwards the position; the bridge resolves it against the rendered DOM, which
+ * only it can see, and answers `canvasDrop`.
+ */
+export interface CanvasDragPayload {
+  x: number;
+  y: number;
+}
+
+/** `canvasDragDrop` — the drag was released; carries what to insert. */
+export interface CanvasDragDropPayload extends CanvasDragPayload {
+  component: string;
+}
+
+/**
  * `size` — the page's full content height in CSS px, reported by the bridge on
  * load and whenever it changes. The console's artboard sizes the preview iframe
  * to it so the whole page is visible with no inner scrollbar.
@@ -185,6 +207,9 @@ export type SelectMessage = PlenaryMessage<"select", SelectPayload>;
 export type HoverMessage = PlenaryMessage<"hover", HoverPayload>;
 export type HighlightMessage = PlenaryMessage<"highlight", HighlightPayload>;
 export type CanvasDropMessage = PlenaryMessage<"canvasDrop", CanvasDropPayload>;
+export type CanvasDragOverMessage = PlenaryMessage<"canvasDragOver", CanvasDragPayload>;
+export type CanvasDragLeaveMessage = PlenaryMessage<"canvasDragLeave", Record<string, never>>;
+export type CanvasDragDropMessage = PlenaryMessage<"canvasDragDrop", CanvasDragDropPayload>;
 export type SizeMessage = PlenaryMessage<"size", SizePayload>;
 export type WheelMessage = PlenaryMessage<"wheel", WheelPayload>;
 export type PanMessage = PlenaryMessage<"pan", PanPayload>;
@@ -209,7 +234,10 @@ export type ConsoleToIframeMessage =
   | InitMessage
   | RenderMessage
   | PatchMessage
-  | HighlightMessage;
+  | HighlightMessage
+  | CanvasDragOverMessage
+  | CanvasDragLeaveMessage
+  | CanvasDragDropMessage;
 
 /** Any message in the protocol, either direction. */
 export type PlenaryProtocolMessage = IframeToConsoleMessage | ConsoleToIframeMessage;
@@ -225,6 +253,9 @@ export interface PlenaryMessagePayloads {
   hover: HoverPayload;
   highlight: HighlightPayload;
   canvasDrop: CanvasDropPayload;
+  canvasDragOver: CanvasDragPayload;
+  canvasDragLeave: Record<string, never>;
+  canvasDragDrop: CanvasDragDropPayload;
   size: SizePayload;
   wheel: WheelPayload;
   pan: PanPayload;

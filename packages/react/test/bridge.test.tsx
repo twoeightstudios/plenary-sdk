@@ -590,3 +590,72 @@ describe("PlenaryBridge — highlight overlay", () => {
     expect(badge()).toBeNull();
   });
 });
+
+describe("PlenaryBridge — palette drag driven by the console", () => {
+  // The browser delivers no drag events over a cross-origin iframe, so the
+  // console catches the drag over its own artboard and reports the position
+  // here. The bridge's job is to resolve that point against the DOM only it
+  // can see, and answer with a tree target.
+  beforeEach(() => {
+    // jsdom has no hit testing; resolveDrop needs it. Default to "nothing under
+    // the cursor", which each test narrows as it needs.
+    (document as Document & { elementFromPoint: unknown }).elementFromPoint = () => null;
+    frame();
+    act(() => {
+      render(
+        <PlenaryBridge region="body" editorOrigins={[CONSOLE]}>
+          page
+        </PlenaryBridge>,
+      );
+    });
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    deliver("render", { data: { body: draftDoc }, dom: draftDoc, locale: "en-us" });
+  });
+
+  it("answers a drop with the component and a resolved target", () => {
+    // jsdom lays nothing out, so every point falls through to the region root —
+    // which is the answer a drop on empty canvas space must give anyway.
+    deliver("canvasDragDrop", { component: "text", x: 40, y: 60 });
+
+    const drop = lastOf("canvasDrop");
+    expect(drop[1]).toBe(CONSOLE);
+    expect(drop[0].payload.component).toBe("text");
+    expect(drop[0].payload.target).toEqual({ at: "root" });
+  });
+
+  it("resolves the point against the block under it", () => {
+    const el = screen.getByText("Hello Draft");
+    // Give the rendered block a box; resolveDrop measures the marker's child.
+    vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
+      top: 100, left: 0, width: 400, height: 40, right: 400, bottom: 140, x: 0, y: 100, toJSON: () => ({}),
+    } as DOMRect);
+    const marker = el.closest("[data-plenary-id]") as HTMLElement;
+    (document as Document & { elementFromPoint: unknown }).elementFromPoint = () => el;
+
+    // Above the block's midpoint inserts before it...
+    deliver("canvasDragDrop", { component: "text", x: 10, y: 110 });
+    expect(lastOf("canvasDrop")[0].payload.target).toEqual({
+      at: "before",
+      nodeId: marker.getAttribute("data-plenary-id"),
+    });
+
+    // ...below it, after.
+    deliver("canvasDragDrop", { component: "text", x: 10, y: 130 });
+    expect(lastOf("canvasDrop")[0].payload.target).toEqual({
+      at: "after",
+      nodeId: marker.getAttribute("data-plenary-id"),
+    });
+  });
+
+  it("says nothing back while the drag is merely moving", () => {
+    // Hover is local state (the indicator); only a release is an edit.
+    deliver("canvasDragOver", { x: 40, y: 60 });
+    deliver("canvasDragLeave", {});
+    expect(sentTypes()).not.toContain("canvasDrop");
+  });
+
+  it("ignores a drag reported by an origin that is not the editor", () => {
+    deliver("canvasDragDrop", { component: "text", x: 40, y: 60 }, "http://evil.test");
+    expect(sentTypes()).not.toContain("canvasDrop");
+  });
+});

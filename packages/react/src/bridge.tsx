@@ -21,6 +21,8 @@ import {
   type RenderPayload,
   type PatchPayload,
   type HighlightPayload,
+  type CanvasDragDropPayload,
+  type CanvasDragPayload,
   type CanvasDropPayload,
   type CanvasDropTarget,
   type SizePayload,
@@ -417,6 +419,24 @@ export function PlenaryBridge({
           setHoverId(p.hoverId);
           break;
         }
+        // A palette drag the console is tracking on our behalf. It reports the
+        // pointer in our own coordinate space; resolving it against the
+        // rendered DOM is something only this side can do.
+        case "canvasDragOver": {
+          const p = msg.payload as CanvasDragPayload;
+          setDropHint(resolveDrop(p.x, p.y));
+          break;
+        }
+        case "canvasDragLeave":
+          setDropHint(null);
+          break;
+        case "canvasDragDrop": {
+          const p = msg.payload as CanvasDragDropPayload;
+          setDropHint(null);
+          const { target } = resolveDrop(p.x, p.y);
+          send("canvasDrop", { component: p.component, target } satisfies CanvasDropPayload, e.origin);
+          break;
+        }
       }
     };
 
@@ -464,6 +484,10 @@ export function PlenaryBridge({
     if (el) beginEdit(id, el);
   };
 
+  // Native drag handling, kept for a preview served from the console's own
+  // origin — the only case where the browser delivers drag events to the frame.
+  // A cross-origin preview (every real deployment) gets nothing here and is
+  // driven by the console's `canvasDrag*` messages above instead.
   const isPaletteDrag = (e: ReactDragEvent) => e.dataTransfer.types.includes(DND_NEW);
 
   const onDragOver = (e: ReactDragEvent) => {
