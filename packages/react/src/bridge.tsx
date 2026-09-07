@@ -33,6 +33,7 @@ import {
 } from "@plenary/core";
 import { renderDocumentSync } from "./render.js";
 import { getManifest, getTheme } from "./registry.js";
+import { isRichContent } from "./components/Text.js";
 
 export interface PlenaryBridgeProps {
   /**
@@ -476,9 +477,11 @@ export function PlenaryBridge({
   const onPreviewDoubleClick = (e: ReactMouseEvent) => {
     const id = nodeIdFromEvent(e);
     if (!id || !regionDoc) return;
-    // v1: inline editing is the built-in text block's `content` — its DOM is
-    // predictably marker > element > text node.
-    if (findNodeById(regionDoc.root, id)?.component !== "text") return;
+    // v1: inline editing is the built-in text block's plain `content` — its DOM
+    // is predictably marker > element > text node. Rich (HTML) content is edited
+    // in the Properties panel: the plaintext session here would flatten it.
+    const node = findNodeById(regionDoc.root, id);
+    if (node?.component !== "text" || isRichContent(String(node.props.content ?? ""))) return;
     const el = (e.target as HTMLElement).closest("[data-plenary-id]")
       ?.firstElementChild as HTMLElement | null;
     if (el) beginEdit(id, el);

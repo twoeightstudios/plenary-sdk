@@ -140,6 +140,30 @@ describe("renderDocument — editor styles", () => {
     expect(out).not.toContain("data-plenary-id");
   });
 
+  it("renders a Text's rich content as HTML inside a div, ignoring `as`", async () => {
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [
+        {
+          id: "rich",
+          component: "text",
+          props: { content: "<p>Hi <strong>there</strong></p><ul><li>one</li></ul>", as: "p" },
+        },
+      ],
+    };
+    const out = await html(doc);
+    expect(out).toContain('<div class="plenary-text--rich"><p>Hi <strong>there</strong></p><ul><li>one</li></ul></div>');
+  });
+
+  it("keeps rendering plain Text content as the `as` element", async () => {
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [{ id: "plain", component: "text", props: { content: "1 < 2 & 3", as: "h2" } }],
+    };
+    const out = await html(doc);
+    expect(out).toContain("<h2>1 &lt; 2 &amp; 3</h2>");
+  });
+
   it("does not deliver the style props to components", async () => {
     let seen: Record<string, unknown> | null = null;
     function Probe(props: Record<string, unknown>) {

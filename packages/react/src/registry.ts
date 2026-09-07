@@ -47,7 +47,7 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
       label: "Text",
       category: "Content",
       props: [
-        { key: "content", type: "text" },
+        { key: "content", type: "rich_text" },
         {
           key: "as",
           type: "select",
