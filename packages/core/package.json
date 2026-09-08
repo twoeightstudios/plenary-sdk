@@ -1,6 +1,6 @@
 {
   "name": "@plenary/core",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Plenary SDK core types: DOM nodes, component registration, prop definitions, and the preview protocol. Types only, zero deps.",
   "type": "module",
   "sideEffects": false,

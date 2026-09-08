@@ -1,6 +1,6 @@
 {
   "name": "@plenary/next",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Plenary Next.js integration: webhook revalidation handlers and cache-tagged fetch.",
   "type": "module",
   "sideEffects": false,
