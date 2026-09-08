@@ -24,7 +24,6 @@ export type PropFieldType =
   | "image"
   | "file"
   | "reference"
-  | "form"
   | "email"
   | "url"
   | "select"

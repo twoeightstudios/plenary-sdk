@@ -9,10 +9,12 @@ import { Section } from "./components/Section.js";
 import { Text } from "./components/Text.js";
 import { Image } from "./components/Image.js";
 import { Video } from "./components/Video.js";
-import { Form } from "./components/Form.js";
 
 /** The built-in primitives, pre-registered so they behave like any custom component. */
-const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistration }[] = [
+const BUILTINS: {
+  component: PlenaryComponent;
+  registration: ComponentRegistration;
+}[] = [
   {
     component: Box,
     registration: {
@@ -105,13 +107,30 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
         // The source file is served as uploaded — no transcoding — so the
         // picker pins to the library's video type. Alt/caption sub-fields are
         // hidden like the Image block's: the player has no use for them.
-        { key: "media", type: "file", ui: { label: "Video", media_type: "video", show_alt_caption: false } },
-        { key: "poster", type: "image", ui: { label: "Poster Image", show_alt_caption: false } },
+        {
+          key: "media",
+          type: "file",
+          ui: { label: "Video", media_type: "video", show_alt_caption: false },
+        },
+        {
+          key: "poster",
+          type: "image",
+          ui: { label: "Poster Image", show_alt_caption: false },
+        },
         { key: "controls", type: "boolean", defaultValue: true },
-        { key: "autoplay", type: "boolean", ui: { label: "Autoplay (browsers require Muted)" } },
+        {
+          key: "autoplay",
+          type: "boolean",
+          ui: { label: "Autoplay (browsers require Muted)" },
+        },
         { key: "loop", type: "boolean" },
         { key: "muted", type: "boolean" },
-        { key: "playsinline", type: "boolean", defaultValue: true, ui: { label: "Plays Inline" } },
+        {
+          key: "playsinline",
+          type: "boolean",
+          defaultValue: true,
+          ui: { label: "Plays Inline" },
+        },
         {
           key: "preload",
           type: "select",
@@ -126,48 +145,6 @@ const BUILTINS: { component: PlenaryComponent; registration: ComponentRegistrati
         },
       ],
       styles: ["size", "css"],
-    },
-  },
-  {
-    component: Form,
-    registration: {
-      key: "form",
-      label: "Form",
-      category: "Content",
-      props: [
-        { key: "form", type: "form", ui: { label: "Form" } },
-        { key: "showTitle", type: "boolean", ui: { label: "Show Form Title" } },
-        { key: "submitLabel", type: "text", defaultValue: "Submit", ui: { label: "Submit Button Label" } },
-        {
-          key: "onSuccess",
-          type: "select",
-          // Required: a non-required select offers an empty "None" choice,
-          // which is meaningless here — the block always does one of the two.
-          required: true,
-          defaultValue: "message",
-          ui: { label: "After Submit" },
-          settings: {
-            options: [
-              { value: "message", label: "Show a success message" },
-              { value: "redirect", label: "Redirect to a page" },
-            ],
-          },
-        },
-        {
-          key: "successMessage",
-          type: "text",
-          defaultValue: "Thanks! Your submission has been received.",
-          ui: { label: "Success Message", control: "textarea" },
-          visibleWhen: { prop: "onSuccess", equals: "message" },
-        },
-        {
-          key: "redirectUrl",
-          type: "url",
-          ui: { label: "Redirect URL" },
-          visibleWhen: { prop: "onSuccess", equals: "redirect" },
-        },
-      ],
-      styles: ["layout", "size", "typography", "css"],
     },
   },
 ];
@@ -186,7 +163,10 @@ export class Registry {
   }
 
   /** Register a component (built-in or custom) under its registration key. */
-  register(component: PlenaryComponent, registration: ComponentRegistration): this {
+  register(
+    component: PlenaryComponent,
+    registration: ComponentRegistration,
+  ): this {
     this.components.set(registration.key, { component, registration });
     return this;
   }
@@ -231,7 +211,10 @@ export class Registry {
 export const registry = new Registry();
 
 /** Register a component so the dom tree may reference it by key. */
-export function register(component: PlenaryComponent, registration: ComponentRegistration): Registry {
+export function register(
+  component: PlenaryComponent,
+  registration: ComponentRegistration,
+): Registry {
   return registry.register(component, registration);
 }
 

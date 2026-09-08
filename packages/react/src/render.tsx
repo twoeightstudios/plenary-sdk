@@ -3,7 +3,6 @@ import {
   PlenaryNotFoundError,
   type PlenaryClient,
   type MediaDetail,
-  type PublicFormDefinition,
 } from "@plenary/client";
 import {
   STYLE_PROP_FOR_BREAKPOINT,
@@ -18,26 +17,26 @@ import {
 import { registry } from "./registry.js";
 import { Placeholder } from "./components/Placeholder.js";
 import { toResolvedMedia, type MediaValue } from "./media.js";
-import { toResolvedForm, type FormValue } from "./form.js";
 import type { RenderContext } from "./types.js";
 
 const MEDIA_PROP_TYPES = new Set(["image", "file"]);
 
 /** Prop keys of a registration whose values are media pointers. */
 function mediaPropKeys(reg: ComponentRegistration): string[] {
-  return (reg.props ?? []).filter((p) => MEDIA_PROP_TYPES.has(p.type)).map((p) => p.key);
+  return (reg.props ?? [])
+    .filter((p) => MEDIA_PROP_TYPES.has(p.type))
+    .map((p) => p.key);
 }
 
-/** Prop keys of a registration whose values are form pointers. */
-function formPropKeys(reg: ComponentRegistration): string[] {
-  return (reg.props ?? []).filter((p) => p.type === "form").map((p) => p.key);
-}
-
-function walkNodes(nodes: PlenaryNode[], visit: (n: PlenaryNode) => void): void {
+function walkNodes(
+  nodes: PlenaryNode[],
+  visit: (n: PlenaryNode) => void,
+): void {
   for (const node of nodes) {
     visit(node);
     if (node.slots) {
-      for (const children of Object.values(node.slots)) walkNodes(children, visit);
+      for (const children of Object.values(node.slots))
+        walkNodes(children, visit);
     }
   }
 }
@@ -82,48 +81,12 @@ async function resolveMediaDetails(
   return { details, missing };
 }
 
-/**
- * Batch-fetch the render-safe definition for every form referenced by a
- * form-typed prop, so nodes can then be rendered synchronously. Values already
- * carrying a definition (the preview inlines them), and all fetches, are
- * skipped when there is no client.
- */
-async function resolveFormDefinitions(
-  document: PlenaryDocument,
-  client: PlenaryClient | undefined,
-): Promise<Map<string, PublicFormDefinition>> {
-  const map = new Map<string, PublicFormDefinition>();
-  if (!client) return map;
-
-  const keys = new Set<string>();
-  walkNodes(document.root, (node) => {
-    const reg = registry.get(node.component)?.registration;
-    if (!reg) return;
-    for (const key of formPropKeys(reg)) {
-      const val = node.props[key] as FormValue | undefined;
-      if (val && val.form_key && val.definition === undefined) keys.add(val.form_key);
-    }
-  });
-
-  await Promise.all(
-    [...keys].map(async (formKey) => {
-      try {
-        map.set(formKey, await client.getForm(formKey));
-      } catch {
-        // Degrade to an unresolved value (deleted/inactive form, wrong site).
-      }
-    }),
-  );
-  return map;
-}
-
-/** Node props with media- and form-typed values replaced by their resolved shape. */
+/** Node props with media-typed values replaced by their resolved shape. */
 function effectiveProps(
   node: PlenaryNode,
   reg: ComponentRegistration,
   mediaDetails: Map<string, MediaDetail>,
   missingMedia: Set<string>,
-  formDefinitions: Map<string, PublicFormDefinition>,
 ): Record<string, unknown> {
   const props: Record<string, unknown> = { ...node.props };
   // Editor styles render through the compiled per-node stylesheet, never as
@@ -138,12 +101,6 @@ function effectiveProps(
         val.media_id ? mediaDetails.get(val.media_id) : undefined,
         val.media_id ? missingMedia.has(val.media_id) : false,
       );
-    }
-  }
-  for (const key of formPropKeys(reg)) {
-    const val = props[key] as FormValue | undefined;
-    if (val) {
-      props[key] = toResolvedForm(val, val.form_key ? formDefinitions.get(val.form_key) : undefined);
     }
   }
   return props;
@@ -174,7 +131,6 @@ interface RenderOptions {
   mediaDetails: Map<string, MediaDetail>;
   /** Media ids whose asset was deleted — their values render as missing. */
   missingMedia: Set<string>;
-  formDefinitions: Map<string, PublicFormDefinition>;
   /** Wrap each node with a `data-plenary-id` marker (preview-bridge mode). */
   annotate?: boolean;
   /** Nodes with compiled styles — wrapped even outside annotate mode. */
@@ -199,10 +155,18 @@ function nodeKey(id: string, opts: RenderOptions): string {
  * to nodes through it); on published renders only styled nodes do, since the
  * marker is what the compiled stylesheet's selectors target.
  */
-function annotate(id: string, element: ReactNode, opts: RenderOptions): ReactNode {
+function annotate(
+  id: string,
+  element: ReactNode,
+  opts: RenderOptions,
+): ReactNode {
   if (!opts.annotate && !opts.styledIds.has(id)) return element;
   return (
-    <div key={nodeKey(id, opts)} data-plenary-id={id} style={{ display: "contents" }}>
+    <div
+      key={nodeKey(id, opts)}
+      data-plenary-id={id}
+      style={{ display: "contents" }}
+    >
       {element}
     </div>
   );
@@ -212,7 +176,11 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
   const key = nodeKey(node.id, opts);
   const found = registry.get(node.component);
   if (!found) {
-    return annotate(node.id, <Placeholder key={key} component={node.component} />, opts);
+    return annotate(
+      node.id,
+      <Placeholder key={key} component={node.component} />,
+      opts,
+    );
   }
 
   const { component: Component, registration } = found;
@@ -221,7 +189,6 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
     registration,
     opts.mediaDetails,
     opts.missingMedia,
-    opts.formDefinitions,
   );
   // Annotated renders are editor previews; the flag lets components show
   // editor-only affordances (e.g. the Image empty-state placeholder) that a
@@ -235,7 +202,9 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
   if (node.slots) {
     for (const [name, childNodes] of Object.entries(node.slots)) {
       const rendered = (
-        <Fragment>{childNodes.map((child) => renderNode(child, opts))}</Fragment>
+        <Fragment>
+          {childNodes.map((child) => renderNode(child, opts))}
+        </Fragment>
       );
       if (name === "children") children = rendered;
       else (slots ??= {})[name] = rendered;
@@ -243,7 +212,11 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
   }
   if (slots) props.slots = slots;
 
-  return annotate(node.id, createElement(Component, { ...props, key }, children), opts);
+  return annotate(
+    node.id,
+    createElement(Component, { ...props, key }, children),
+    opts,
+  );
 }
 
 export interface SyncRenderOptions {
@@ -252,7 +225,6 @@ export interface SyncRenderOptions {
   /** Media ids known to be deleted. The console marks preview values instead. */
   missingMedia?: Set<string>;
   /** Pre-fetched form definitions, keyed by form key (empty resolves nothing). */
-  formDefinitions?: Map<string, PublicFormDefinition>;
   /** Wrap nodes with `data-plenary-id` markers (for the preview bridge). */
   annotate?: boolean;
   /** Per-node remount epochs — see RenderOptions.remountKeys. */
@@ -275,51 +247,56 @@ export function renderDocumentSync(
   document: PlenaryDocument,
   opts: SyncRenderOptions = {},
 ): ReactNode {
-  const { css, styledIds } = compileStyles(document, resolveCutoffs(registry.getTheme()));
+  const { css, styledIds } = compileStyles(
+    document,
+    resolveCutoffs(registry.getTheme()),
+  );
   const renderOpts: RenderOptions = {
     mediaDetails: opts.mediaDetails ?? new Map(),
     missingMedia: opts.missingMedia ?? new Set(),
-    formDefinitions: opts.formDefinitions ?? new Map(),
     annotate: opts.annotate,
     styledIds,
     remountKeys: opts.remountKeys,
   };
   return (
     <Suspense>
-      {css ? <style data-plenary-styles="" dangerouslySetInnerHTML={{ __html: css }} /> : null}
+      {css ? (
+        <style
+          data-plenary-styles=""
+          dangerouslySetInnerHTML={{ __html: css }}
+        />
+      ) : null}
       {document.root.map((node) => renderNode(node, renderOpts))}
     </Suspense>
   );
 }
 
 /**
- * Render a whole document to a React tree. Resolves media and form definitions
- * first (batched async passes), then walks the tree synchronously. Wrapped in
- * Suspense so lazy (`React.lazy` / `next/dynamic`) custom components are
- * SSR-safe.
+ * Render a whole document to a React tree. Resolves media first (one batched
+ * async pass), then walks the tree synchronously. Wrapped in Suspense so lazy
+ * (`React.lazy` / `next/dynamic`) custom components are SSR-safe.
  */
 export async function renderDocument(
   document: PlenaryDocument,
   ctx: RenderContext = {},
 ): Promise<ReactNode> {
-  const [media, formDefinitions] = await Promise.all([
-    resolveMediaDetails(document, ctx.client),
-    resolveFormDefinitions(document, ctx.client),
-  ]);
+  const media = await resolveMediaDetails(document, ctx.client);
   return renderDocumentSync(document, {
     mediaDetails: media.details,
     missingMedia: media.missing,
-    formDefinitions,
   });
 }
 
 export interface PlenaryPageProps {
   document: PlenaryDocument;
-  /** Client used to resolve media and form props (optional). */
+  /** Client used to resolve media props (optional). */
   client?: PlenaryClient;
 }
 
 /** Renders a Page's `dom` tree. An async server component (SSR-friendly). */
-export async function PlenaryPage({ document, client }: PlenaryPageProps): Promise<ReactNode> {
+export async function PlenaryPage({
+  document,
+  client,
+}: PlenaryPageProps): Promise<ReactNode> {
   return renderDocument(document, { client });
 }

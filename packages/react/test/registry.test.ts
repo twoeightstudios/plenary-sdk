@@ -3,7 +3,7 @@ import { Registry, registry, getManifest } from "../src/index.js";
 
 describe("registry", () => {
   it("seeds the built-ins", () => {
-    for (const key of ["box", "section", "text", "image", "video", "form"]) {
+    for (const key of ["box", "section", "text", "image", "video"]) {
       expect(registry.get(key)).toBeDefined();
     }
   });

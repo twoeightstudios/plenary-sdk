@@ -2,7 +2,11 @@ import { describe, it, expect, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import type { PlenaryDocument } from "@plenary/core";
-import { PlenaryNotFoundError, type MediaDetail, type PlenaryClient } from "@plenary/client";
+import {
+  PlenaryNotFoundError,
+  type MediaDetail,
+  type PlenaryClient,
+} from "@plenary/client";
 import {
   renderDocument,
   renderDocumentSync,
@@ -12,8 +16,13 @@ import {
   type SlotProps,
 } from "../src/index.js";
 
-async function html(document: PlenaryDocument, ctx: RenderContext = {}): Promise<string> {
-  return renderToStaticMarkup((await renderDocument(document, ctx)) as ReactNode);
+async function html(
+  document: PlenaryDocument,
+  ctx: RenderContext = {},
+): Promise<string> {
+  return renderToStaticMarkup(
+    (await renderDocument(document, ctx)) as ReactNode,
+  );
 }
 
 describe("renderDocument — built-ins", () => {
@@ -26,9 +35,27 @@ describe("renderDocument — built-ins", () => {
           component: "section",
           props: { columns: 3 },
           slots: {
-            "0": [{ id: "t0", component: "text", props: { content: "One", as: "h2" } }],
-            "1": [{ id: "t1", component: "text", props: { content: "Two", as: "h2" } }],
-            "2": [{ id: "t2", component: "text", props: { content: "Three", as: "h2" } }],
+            "0": [
+              {
+                id: "t0",
+                component: "text",
+                props: { content: "One", as: "h2" },
+              },
+            ],
+            "1": [
+              {
+                id: "t1",
+                component: "text",
+                props: { content: "Two", as: "h2" },
+              },
+            ],
+            "2": [
+              {
+                id: "t2",
+                component: "text",
+                props: { content: "Three", as: "h2" },
+              },
+            ],
           },
         },
       ],
@@ -77,9 +104,27 @@ describe("renderDocument — slot delivery", () => {
           component: "card",
           props: {},
           slots: {
-            header: [{ id: "h", component: "text", props: { content: "Head", as: "span" } }],
-            body: [{ id: "b", component: "text", props: { content: "Body", as: "span" } }],
-            children: [{ id: "f", component: "text", props: { content: "Foot", as: "span" } }],
+            header: [
+              {
+                id: "h",
+                component: "text",
+                props: { content: "Head", as: "span" },
+              },
+            ],
+            body: [
+              {
+                id: "b",
+                component: "text",
+                props: { content: "Body", as: "span" },
+              },
+            ],
+            children: [
+              {
+                id: "f",
+                component: "text",
+                props: { content: "Foot", as: "span" },
+              },
+            ],
           },
         },
       ],
@@ -118,7 +163,9 @@ describe("renderDocument — editor styles", () => {
   it("emits one compiled sheet and wraps only the styled node", async () => {
     const out = await html(styledDoc);
     expect(out).toContain("<style data-plenary-styles=");
-    expect(out).toContain('[data-plenary-id="styled"] > * { color: red !important; }');
+    expect(out).toContain(
+      '[data-plenary-id="styled"] > * { color: red !important; }',
+    );
     expect(out).toContain(
       '@media (max-width: 1024px) { [data-plenary-id="styled"] > * { color: green !important; } }',
     );
@@ -133,7 +180,13 @@ describe("renderDocument — editor styles", () => {
   it("emits no sheet and no wrappers for an unstyled document", async () => {
     const doc: PlenaryDocument = {
       version: 1,
-      root: [{ id: "plain", component: "text", props: { content: "Plain", as: "p" } }],
+      root: [
+        {
+          id: "plain",
+          component: "text",
+          props: { content: "Plain", as: "p" },
+        },
+      ],
     };
     const out = await html(doc);
     expect(out).not.toContain("data-plenary-styles");
@@ -147,18 +200,29 @@ describe("renderDocument — editor styles", () => {
         {
           id: "rich",
           component: "text",
-          props: { content: "<p>Hi <strong>there</strong></p><ul><li>one</li></ul>", as: "p" },
+          props: {
+            content: "<p>Hi <strong>there</strong></p><ul><li>one</li></ul>",
+            as: "p",
+          },
         },
       ],
     };
     const out = await html(doc);
-    expect(out).toContain('<div class="plenary-text--rich"><p>Hi <strong>there</strong></p><ul><li>one</li></ul></div>');
+    expect(out).toContain(
+      '<div class="plenary-text--rich"><p>Hi <strong>there</strong></p><ul><li>one</li></ul></div>',
+    );
   });
 
   it("keeps rendering plain Text content as the `as` element", async () => {
     const doc: PlenaryDocument = {
       version: 1,
-      root: [{ id: "plain", component: "text", props: { content: "1 < 2 & 3", as: "h2" } }],
+      root: [
+        {
+          id: "plain",
+          component: "text",
+          props: { content: "1 < 2 & 3", as: "h2" },
+        },
+      ],
     };
     const out = await html(doc);
     expect(out).toContain("<h2>1 &lt; 2 &amp; 3</h2>");
@@ -219,7 +283,13 @@ describe("renderDocument — media resolution", () => {
   it("resolves a bare media_id on the built-in Image via the client", async () => {
     const doc: PlenaryDocument = {
       version: 1,
-      root: [{ id: "img", component: "image", props: { media: { media_id: "m1" }, alt: "Photo" } }],
+      root: [
+        {
+          id: "img",
+          component: "image",
+          props: { media: { media_id: "m1" }, alt: "Photo" },
+        },
+      ],
     };
     const out = await html(doc, { client });
     expect(out).toContain('src="/media/m1/original.png"');
@@ -233,25 +303,40 @@ describe("renderDocument — media resolution", () => {
         {
           id: "img",
           component: "image",
-          props: { media: { media_id: "m1", variant_url: "/media/m1/abc123.webp" }, width: 800 },
+          props: {
+            media: { media_id: "m1", variant_url: "/media/m1/abc123.webp" },
+            width: 800,
+          },
         },
       ],
     };
-    expect(await html(doc, { client })).toContain('src="/media/m1/abc123.webp"');
+    expect(await html(doc, { client })).toContain(
+      'src="/media/m1/abc123.webp"',
+    );
   });
 
   it("falls back to the original when no variant_url is hydrated", async () => {
     const doc: PlenaryDocument = {
       version: 1,
-      root: [{ id: "img", component: "image", props: { media: { media_id: "m1" }, width: 800 } }],
+      root: [
+        {
+          id: "img",
+          component: "image",
+          props: { media: { media_id: "m1" }, width: 800 },
+        },
+      ],
     };
-    expect(await html(doc, { client })).toContain('src="/media/m1/original.png"');
+    expect(await html(doc, { client })).toContain(
+      'src="/media/m1/original.png"',
+    );
   });
 
   it("renders no img when media cannot be resolved (no client)", async () => {
     const doc: PlenaryDocument = {
       version: 1,
-      root: [{ id: "img", component: "image", props: { media: { media_id: "m1" } } }],
+      root: [
+        { id: "img", component: "image", props: { media: { media_id: "m1" } } },
+      ],
     };
     expect(await html(doc)).not.toContain("<img");
   });
@@ -268,96 +353,14 @@ describe("renderDocument — media resolution", () => {
         {
           id: "img",
           component: "image",
-          props: { media: { media_id: "gone", variant_url: "/media/gone/abc.webp" }, width: 800 },
+          props: {
+            media: { media_id: "gone", variant_url: "/media/gone/abc.webp" },
+            width: 800,
+          },
         },
       ],
     };
     expect(await html(doc, { client: gone })).not.toContain("<img");
-  });
-});
-
-describe("renderDocument — form resolution", () => {
-  const definition = {
-    key: "contact",
-    name: "Contact",
-    fields: [{ key: "email", name: "Email", type: "email" as const, required: true }],
-  };
-
-  function registerFormProbe(seen: { value?: unknown }) {
-    function FormProbe(props: Record<string, unknown>) {
-      seen.value = props.target;
-      return <div>form-probe</div>;
-    }
-    register(FormProbe, {
-      key: "form-probe",
-      label: "Form Probe",
-      props: [{ key: "target", type: "form" }],
-    });
-  }
-
-  it("resolves a form_key to its definition via the client, alongside media", async () => {
-    const seen: { value?: unknown } = {};
-    registerFormProbe(seen);
-    const client = {
-      getForm: async () => definition,
-      getMedia: async () => ({ media_id: "m1", original_url: "/media/m1/o.png" }),
-    } as unknown as PlenaryClient;
-
-    const doc: PlenaryDocument = {
-      version: 1,
-      root: [
-        { id: "f", component: "form-probe", props: { target: { form_key: "contact" } } },
-        { id: "img", component: "image", props: { media: { media_id: "m1" } } },
-      ],
-    };
-    const out = await html(doc, { client });
-    expect(seen.value).toEqual({ form_key: "contact", definition });
-    expect(out).toContain('src="/media/m1/o.png"');
-  });
-
-  it("keeps an inlined definition without fetching (preview path)", async () => {
-    const seen: { value?: unknown } = {};
-    registerFormProbe(seen);
-    let fetched = false;
-    const client = {
-      getForm: async () => {
-        fetched = true;
-        return definition;
-      },
-    } as unknown as PlenaryClient;
-
-    const doc: PlenaryDocument = {
-      version: 1,
-      root: [
-        {
-          id: "f",
-          component: "form-probe",
-          props: { target: { form_key: "contact", definition } },
-        },
-      ],
-    };
-    await html(doc, { client });
-    expect(fetched).toBe(false);
-    expect(seen.value).toEqual({ form_key: "contact", definition });
-  });
-
-  it("resolves to a null definition when the fetch fails or there is no client", async () => {
-    const seen: { value?: unknown } = {};
-    registerFormProbe(seen);
-    const doc: PlenaryDocument = {
-      version: 1,
-      root: [{ id: "f", component: "form-probe", props: { target: { form_key: "gone" } } }],
-    };
-    await html(doc);
-    expect(seen.value).toEqual({ form_key: "gone", definition: null });
-
-    const failing = {
-      getForm: async () => {
-        throw new Error("404");
-      },
-    } as unknown as PlenaryClient;
-    await html(doc, { client: failing });
-    expect(seen.value).toEqual({ form_key: "gone", definition: null });
   });
 });
 
@@ -368,7 +371,9 @@ describe("editor placeholder for a media-less Image", () => {
   };
 
   it("shows on annotated (editor-preview) renders", () => {
-    const out = renderToStaticMarkup(renderDocumentSync(doc, { annotate: true }) as ReactNode);
+    const out = renderToStaticMarkup(
+      renderDocumentSync(doc, { annotate: true }) as ReactNode,
+    );
     expect(out).toContain("data-plenary-image-placeholder");
   });
 
@@ -392,7 +397,9 @@ describe("editor placeholder for a deleted asset", () => {
   };
 
   it("shows the missing-asset placeholder, not the empty-state one", () => {
-    const out = renderToStaticMarkup(renderDocumentSync(doc, { annotate: true }) as ReactNode);
+    const out = renderToStaticMarkup(
+      renderDocumentSync(doc, { annotate: true }) as ReactNode,
+    );
     expect(out).toContain("data-plenary-image-missing");
     expect(out).not.toContain("data-plenary-image-placeholder");
   });
