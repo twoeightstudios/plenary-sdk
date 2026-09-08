@@ -33,20 +33,20 @@ describe("registry", () => {
     });
   });
 
-  it("carries form-typed props and visibleWhen through the manifest", () => {
+  it("carries select-typed props and visibleWhen through the manifest", () => {
     const local = new Registry();
     local.register(() => null, {
       key: "probe",
       label: "Probe",
       props: [
-        { key: "form", type: "form" },
+        { key: "onSuccess", type: "select" },
         { key: "redirectUrl", type: "url", visibleWhen: { prop: "onSuccess", equals: "redirect" } },
       ],
     });
 
     const probe = local.manifest().find((m) => m.name === "probe");
     expect(probe?.props).toEqual([
-      { key: "form", type: "form" },
+      { key: "onSuccess", type: "select" },
       { key: "redirectUrl", type: "url", visibleWhen: { prop: "onSuccess", equals: "redirect" } },
     ]);
   });
