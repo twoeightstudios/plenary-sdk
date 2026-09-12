@@ -199,13 +199,25 @@ export class Registry {
     return this.all().map(({ registration: r }) => ({
       name: r.key,
       label: r.label,
-      icon: r.icon,
+      icon: iconUrl(r.icon),
       props: r.props ?? [],
       slots: r.slots ?? [],
       category: r.category,
       styles: r.styles,
     }));
   }
+}
+
+/**
+ * The manifest carries icons as something an `<img>` can load: URLs and data
+ * URIs pass through, inline SVG markup is wrapped in a data URI.
+ */
+function iconUrl(icon: string | undefined): string | undefined {
+  const trimmed = icon?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.startsWith("<svg")
+    ? `data:image/svg+xml,${encodeURIComponent(trimmed)}`
+    : trimmed;
 }
 
 export const registry = new Registry();

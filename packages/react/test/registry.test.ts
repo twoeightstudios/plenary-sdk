@@ -8,6 +8,18 @@ describe("registry", () => {
     }
   });
 
+  it("announces icons as URLs, wrapping inline SVG in a data URI", () => {
+    const local = new Registry();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M3 12h18"/></svg>';
+    local.register(() => null, { key: "a", label: "A", icon: `  ${svg}\n` });
+    local.register(() => null, { key: "b", label: "B", icon: "https://x.test/i.png" });
+    local.register(() => null, { key: "c", label: "C" });
+    const by = (k: string) => local.manifest().find((m) => m.name === k)?.icon;
+    expect(by("a")).toBe(`data:image/svg+xml,${encodeURIComponent(svg)}`);
+    expect(by("b")).toBe("https://x.test/i.png");
+    expect(by("c")).toBeUndefined();
+  });
+
   it("returns undefined for an unknown key", () => {
     expect(registry.get("does-not-exist")).toBeUndefined();
   });

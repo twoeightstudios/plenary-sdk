@@ -102,7 +102,11 @@ export interface ComponentRegistration {
   key: string;
   /** Human label for the palette ("Hero Carousel"). */
   label: string;
-  /** URL or data URI for the palette. */
+  /**
+   * Palette glyph: an image URL, a data URI (e.g. base64 PNG), or inline SVG
+   * markup (`<svg …>…</svg>`). Rendered small and monochrome on a tinted tile,
+   * so a single-color icon reads best.
+   */
   icon?: string;
   /** Editable props. */
   props?: PropDefinition[];
