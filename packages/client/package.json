@@ -1,6 +1,6 @@
 {
   "name": "@plenary/client",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Plenary framework-free API client: content fetch, form submission, and query builder.",
   "type": "module",
   "sideEffects": false,
