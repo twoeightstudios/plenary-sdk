@@ -3,6 +3,8 @@ import { Command, CommanderError } from "commander";
 import type { Io } from "./config.js";
 import { describeError, exitCodeFor } from "./output.js";
 import { registerApi } from "./commands/api.js";
+import { registerCatalog } from "./commands/catalog.js";
+import { registerMetadata } from "./commands/metadata.js";
 import { registerInit } from "./commands/init.js";
 import { registerStatus } from "./commands/status.js";
 
@@ -35,6 +37,9 @@ export function createProgram(io: Io): Command {
 
   registerInit(program, io);
   registerStatus(program, io);
+  registerMetadata(program, io);
+  registerCatalog(program, io, "models");
+  registerCatalog(program, io, "forms");
   registerApi(program, io);
   return program;
 }
