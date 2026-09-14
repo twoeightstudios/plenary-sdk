@@ -34,12 +34,16 @@ export function registerStatus(program: Command, io: Io): void {
 
       let me: Me | undefined;
       let credentialError: PlenaryError | undefined;
+      // A server without API-key support on /auth/me answers /auth/me with 403 for a key it
+      // accepted: the key authenticated, the server just cannot describe it.
+      let undescribed = false;
       if (ctx.apiKey) {
         try {
           me = (await request<Me>(ctx, "GET", "/api/v1/auth/me")).data;
         } catch (err) {
           if (!(err instanceof PlenaryError)) throw err;
-          credentialError = err;
+          if (err.status === 403) undescribed = true;
+          else credentialError = err;
         }
       }
 
@@ -73,6 +77,8 @@ export function registerStatus(program: Command, io: Io): void {
         lines.push(`Credential user session, role ${me.role_name ?? me.role}`);
       } else if (credentialError) {
         lines.push(`Credential rejected: ${credentialError.code} (HTTP ${credentialError.status})`);
+      } else if (undescribed) {
+        lines.push("Credential API key accepted (this server predates API-key support on /auth/me and cannot describe the key)");
       } else {
         lines.push("Credential none (set PLENARY_API_KEY or pass --api-key)");
       }

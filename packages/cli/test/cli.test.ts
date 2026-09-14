@@ -83,6 +83,18 @@ describe("plenary status", () => {
   });
 });
 
+describe("plenary status on an older server", () => {
+  it("treats a 403 from /auth/me as accepted-but-undescribed and exits 0", async () => {
+    const { fetch } = stubFetch([
+      { status: 200, body: { status: "ok", database: "ok", version: "0.10.18", edition: "cloud" } },
+      { status: 403, body: { error: { code: "forbidden" } } },
+    ]);
+    const io = testIo({ fetch, env: base });
+    expect(await run(["status"], io)).toBe(0);
+    expect(io.out()).toContain("Credential API key accepted");
+  });
+});
+
 describe("plenary init", () => {
   let dir: string;
   beforeEach(() => {
