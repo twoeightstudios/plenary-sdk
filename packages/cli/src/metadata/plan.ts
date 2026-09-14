@@ -2,7 +2,7 @@
 export interface ImportChange {
   key: string;
   kind: string;
-  action: "create" | "update" | "noop";
+  action: "create" | "update" | "noop" | "delete" | "skip";
   detail?: {
     fields_added: string[];
     fields_removed: string[];
@@ -23,20 +23,25 @@ export interface ImportResult {
  */
 export function formatPlan(result: ImportResult, verbose = false): string {
   const lines: string[] = [];
-  let creates = 0;
-  let updates = 0;
-  let noops = 0;
-  for (const c of result.changes) {
-    if (c.action === "create") creates++;
-    else if (c.action === "update") updates++;
-    else noops++;
+  const n = { create: 0, update: 0, delete: 0, skip: 0, noop: 0 };
+  // Deletes first: they are what a person scanning a --prune plan must see.
+  const ordered = [...result.changes].sort((a, b) => Number(b.action === "delete") - Number(a.action === "delete"));
+  for (const c of ordered) {
+    n[c.action]++;
     if (c.action === "noop" && !verbose) continue;
-    const label = c.action === "noop" ? "unchanged" : c.action;
-    lines.push(`${label.padEnd(9)} ${c.kind.padEnd(10)} ${c.key}${detail(c)}`);
+    const label = c.action === "noop" ? "unchanged" : c.action === "skip" ? "skipped" : c.action;
+    const note = c.action === "skip" ? "  (system-owned)" : detail(c);
+    lines.push(`${label.padEnd(9)} ${c.kind.padEnd(10)} ${c.key}${note}`);
   }
-  const counts = `${creates} to create, ${updates} to update, ${noops} unchanged`;
-  if (creates + updates === 0) lines.push(`No changes: ${noops} unchanged.`);
-  else lines.push(result.applied ? `Applied: ${counts}.` : `Plan: ${counts}.`);
+  const parts = [`${n.create} to create`, `${n.update} to update`];
+  if (n.delete) parts.push(`${n.delete} to delete`);
+  if (n.skip) parts.push(`${n.skip} skipped`);
+  parts.push(`${n.noop} unchanged`);
+  if (n.create + n.update + n.delete === 0) {
+    lines.push(`No changes: ${n.noop} unchanged${n.skip ? `, ${n.skip} skipped` : ""}.`);
+  } else {
+    lines.push(`${result.applied ? "Applied" : "Plan"}: ${parts.join(", ")}.`);
+  }
   return lines.join("\n");
 }
 

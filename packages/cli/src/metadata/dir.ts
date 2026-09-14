@@ -7,8 +7,26 @@ export interface YamlFile {
   content: string;
 }
 
-/** The directories the server reads and writes; the same rule as the console. */
-export const MANAGED_DIRS = ["models", "forms"] as const;
+/** The directories the server reads and writes. */
+export const MANAGED_DIRS = ["models", "forms", "roles", "sites"] as const;
+export type Kind = (typeof MANAGED_DIRS)[number];
+
+/** `--only models,roles` → the kinds it names; empty or "all" → every kind. */
+export function parseKinds(spec: string | undefined): Kind[] {
+  if (!spec || spec === "all") return [...MANAGED_DIRS];
+  const out: Kind[] = [];
+  for (const raw of spec.split(",")) {
+    const k = raw.trim() as Kind;
+    if (!MANAGED_DIRS.includes(k)) throw new Error(`unknown kind "${k}" (want ${MANAGED_DIRS.join(", ")} or all)`);
+    if (!out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+/** Only the files under the named kinds' directories. */
+export function filterKinds(files: YamlFile[], kinds: Kind[]): YamlFile[] {
+  return files.filter((f) => kinds.includes(f.path.split("/")[0] as Kind));
+}
 
 /** Every `models/*.yaml` and `forms/*.yaml` directly under `root`, sorted by path. */
 export function readTree(root: string): YamlFile[] {
@@ -25,9 +43,13 @@ export interface WriteResult {
   stale: string[];
 }
 
-/** Writes the server's files into `root`, creating directories as needed. */
-export function writeTree(root: string, files: YamlFile[]): WriteResult {
-  const before = new Set(managedFiles(root));
+/**
+ * Writes the server's files into `root`, creating directories as needed.
+ * Stale files are only looked for under `kinds`, since a pull of models
+ * alone says nothing about the roles on disk.
+ */
+export function writeTree(root: string, files: YamlFile[], kinds: Kind[] = [...MANAGED_DIRS]): WriteResult {
+  const before = new Set(managedFiles(root).filter((p) => kinds.includes(p.split("/")[0] as Kind)));
   const written: string[] = [];
   for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
     if (!isTreePath(f.path)) continue;

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { run } from "../src/cli.js";
-import { isTreePath, readTree, writeTree } from "../src/metadata/dir.js";
+import { filterKinds, isTreePath, parseKinds, readTree, writeTree } from "../src/metadata/dir.js";
 import { formatPlan } from "../src/metadata/plan.js";
 import { stubFetch, testIo } from "./helpers.js";
 
@@ -26,7 +26,7 @@ function seed(files: Record<string, string>) {
 }
 
 describe("tree", () => {
-  it("reads only models/*.yaml and forms/*.yaml, sorted", () => {
+  it("reads only the managed directories' *.yaml, one level deep, sorted", () => {
     seed({
       "models/b.yaml": "key: b\n",
       "models/a.yaml": "key: a\n",
@@ -35,7 +35,7 @@ describe("tree", () => {
       "roles/r.yaml": "key: r\n",
       "models/deeper/d.yaml": "key: d\n",
     });
-    expect(readTree(root).map((f) => f.path)).toEqual(["forms/c.yaml", "models/a.yaml", "models/b.yaml"]);
+    expect(readTree(root).map((f) => f.path)).toEqual(["forms/c.yaml", "models/a.yaml", "models/b.yaml", "roles/r.yaml"]);
     expect(readTree(path.join(root, "missing"))).toEqual([]);
   });
 
@@ -52,12 +52,30 @@ describe("tree", () => {
     expect(readFileSync(path.join(root, "models/old.yaml"), "utf8")).toBe("key: old\n");
   });
 
-  it("isTreePath", () => {
+  it("isTreePath covers the four managed directories, one level deep", () => {
     expect(isTreePath("models/a.yaml")).toBe(true);
     expect(isTreePath("forms/a.yaml")).toBe(true);
-    expect(isTreePath("roles/a.yaml")).toBe(false);
+    expect(isTreePath("roles/a.yaml")).toBe(true);
+    expect(isTreePath("sites/a.yaml")).toBe(true);
+    expect(isTreePath("templates/a.yaml")).toBe(false);
     expect(isTreePath("models/a.yml")).toBe(false);
+    expect(isTreePath("models/x/a.yaml")).toBe(false);
     expect(isTreePath("a.yaml")).toBe(false);
+  });
+
+  it("parseKinds and filterKinds", () => {
+    expect(parseKinds(undefined)).toEqual(["models", "forms", "roles", "sites"]);
+    expect(parseKinds("all")).toEqual(["models", "forms", "roles", "sites"]);
+    expect(parseKinds("roles, models,roles")).toEqual(["roles", "models"]);
+    expect(() => parseKinds("users")).toThrow(/unknown kind "users"/);
+    const files = [{ path: "models/a.yaml", content: "" }, { path: "roles/r.yaml", content: "" }];
+    expect(filterKinds(files, ["roles"]).map((f) => f.path)).toEqual(["roles/r.yaml"]);
+  });
+
+  it("writeTree reports stale files only within the pulled kinds", () => {
+    seed({ "models/old.yaml": "x", "roles/old.yaml": "x" });
+    const res = writeTree(root, [{ path: "models/new.yaml", content: "key: new\n" }], ["models"]);
+    expect(res.stale).toEqual(["models/old.yaml"]);
   });
 });
 
@@ -81,6 +99,22 @@ describe("formatPlan", () => {
   it("says so when nothing changes", () => {
     expect(formatPlan({ applied: false, changes: [changes[2]!] })).toBe("No changes: 1 unchanged.");
   });
+
+  it("puts deletes first and names skipped system entities", () => {
+    const text = formatPlan({
+      applied: false,
+      changes: [
+        { key: "editor", kind: "role", action: "update" },
+        { key: "admin", kind: "role", action: "skip" },
+        { key: "old", kind: "role", action: "delete" },
+        { key: "main", kind: "site", action: "noop" },
+      ],
+    });
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("delete    role       old");
+    expect(text).toContain("skipped   role       admin  (system-owned)");
+    expect(text).toContain("Plan: 0 to create, 1 to update, 1 to delete, 1 skipped, 1 unchanged.");
+  });
 });
 
 describe("plenary metadata", () => {
@@ -89,7 +123,7 @@ describe("plenary metadata", () => {
     const { fetch, calls } = stubFetch([{ status: 200, body: { files: [{ path: "models/post.yaml", content: "key: post\n" }] } }]);
     const io = testIo({ fetch, cwd: root, env: { PLENARY_API_KEY: "k" } });
     expect(await run(["metadata", "pull"], io)).toBe(0);
-    expect(calls[0]?.url).toBe("https://cms.example.com/api/v1/metadata/models");
+    expect(calls[0]?.url).toBe("https://cms.example.com/api/v1/metadata?only=models%2Cforms%2Croles%2Csites");
     expect(readFileSync(path.join(root, "cms/models/post.yaml"), "utf8")).toBe("key: post\n");
     expect(io.out()).toContain(`wrote 1 file to ${path.join(root, "cms")}`);
     expect(io.out()).toContain("models/gone.yaml");
@@ -103,26 +137,58 @@ describe("plenary metadata", () => {
     expect(io.err()).toContain("content:models:read");
   });
 
-  it("diff posts the tree with apply:false; push with apply:true; --dry-run is diff", async () => {
-    seed({ "tree/models/post.yaml": "key: post\n", "tree/forms/contact.yaml": "key: contact\n" });
+  it("diff previews; push previews then applies; --dry-run is diff; --only filters files", async () => {
+    seed({ "tree/models/post.yaml": "key: post\n", "tree/forms/contact.yaml": "key: contact\n", "tree/roles/r.yaml": "key: r\n" });
     const result = { applied: false, changes: [{ key: "post", kind: "collection", action: "update" }] };
     const { fetch, calls } = stubFetch([
       { status: 200, body: result },
+      { status: 200, body: result },
       { status: 200, body: { ...result, applied: true } },
+      { status: 200, body: result },
       { status: 200, body: result },
     ]);
     const io = testIo({ fetch, cwd: root, env });
     expect(await run(["metadata", "diff", "--dir", "tree"], io)).toBe(0);
     expect(await run(["metadata", "push", "--dir", "tree"], io)).toBe(0);
     expect(await run(["metadata", "push", "--dir", "tree", "--dry-run"], io)).toBe(0);
-    const bodies = calls.map((c) => JSON.parse(String(c.init.body)) as { files: unknown[]; apply: boolean });
-    expect(bodies.map((b) => b.apply)).toEqual([false, true, false]);
-    expect(bodies[0]?.files).toEqual([
-      { path: "forms/contact.yaml", content: "key: contact\n" },
-      { path: "models/post.yaml", content: "key: post\n" },
-    ]);
+    expect(await run(["metadata", "diff", "--dir", "tree", "--only", "models,forms"], io)).toBe(0);
+    const bodies = calls.map((c) => JSON.parse(String(c.init.body)) as { files: { path: string }[]; apply: boolean; prune: boolean });
+    expect(calls.every((c) => c.url === "https://cms.example.com/api/v1/metadata/import")).toBe(true);
+    expect(bodies.map((b) => b.apply)).toEqual([false, false, true, false, false]);
+    expect(bodies.every((b) => b.prune === false)).toBe(true);
+    expect(bodies[0]?.files.map((f) => f.path)).toEqual(["forms/contact.yaml", "models/post.yaml", "roles/r.yaml"]);
+    expect(bodies[4]?.files.map((f) => f.path)).toEqual(["forms/contact.yaml", "models/post.yaml"]);
     expect(io.out()).toContain("Plan: 0 to create, 1 to update");
     expect(io.out()).toContain("Applied: 0 to create, 1 to update");
+  });
+
+  it("push --prune shows the plan and asks before deleting; -y skips; no terminal exits 2", async () => {
+    seed({ "tree/roles/keep.yaml": "key: keep\n" });
+    const plan = { applied: false, changes: [{ key: "keep", kind: "role", action: "noop" }, { key: "old", kind: "role", action: "delete" }] };
+    const { fetch, calls } = stubFetch([
+      { status: 200, body: plan },
+      { status: 200, body: plan },
+      { status: 200, body: { ...plan, applied: true } },
+    ]);
+    const io = testIo({ fetch, cwd: root, env });
+    expect(await run(["metadata", "push", "--dir", "tree", "--prune"], io)).toBe(2);
+    expect(io.out()).toContain("delete    role       old");
+    expect(io.err()).toContain("Delete 1 entity from the instance?");
+    expect(calls).toHaveLength(1);
+
+    expect(await run(["metadata", "push", "--dir", "tree", "--prune", "-y"], io)).toBe(0);
+    const bodies = calls.map((c) => JSON.parse(String(c.init.body)) as { apply: boolean; prune: boolean });
+    expect(bodies.slice(1)).toEqual([{ apply: false, prune: true }, { apply: true, prune: true }].map((b) => expect.objectContaining(b)));
+    expect(io.out()).toContain("Applied: 0 to create, 0 to update, 1 to delete, 1 unchanged.");
+  });
+
+  it("pull passes --only through and reports what the server omitted", async () => {
+    const { fetch, calls } = stubFetch([{ status: 200, body: { files: [{ path: "models/post.yaml", content: "key: post\n" }], omitted: ["roles", "sites"] } }]);
+    const io = testIo({ fetch, cwd: root, env });
+    expect(await run(["metadata", "pull", "--dir", "tree", "--only", "models,roles"], io)).toBe(0);
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("only")).toBe("models,roles");
+    expect(io.err()).toContain("not included, the credential may not read them: roles, sites");
+    expect(io.out()).toContain("wrote 1 file");
   });
 
   it("refuses an empty tree (exit 2) and reports a 422 with its path (exit 1)", async () => {
@@ -131,6 +197,8 @@ describe("plenary metadata", () => {
     const io = testIo({ fetch, cwd: root, env });
     expect(await run(["metadata", "diff", "--dir", "empty"], io)).toBe(2);
     expect(io.err()).toContain("no YAML files");
+    expect(await run(["metadata", "diff", "--dir", "tree", "--only", "users"], io)).toBe(2);
+    expect(io.err()).toContain('--only: unknown kind "users"');
     expect(await run(["metadata", "diff", "--dir", "tree"], io)).toBe(1);
     expect(io.err()).toContain("metadata_invalid (HTTP 422)");
     expect(io.err()).toContain("path: models/bad.yaml");
