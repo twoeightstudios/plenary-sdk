@@ -182,6 +182,38 @@ describe("plenary metadata", () => {
     expect(io.out()).toContain("Applied: 0 to create, 0 to update, 1 to delete, 1 unchanged.");
   });
 
+  it("falls back to the models-only routes on a server without the whole-tree ones", async () => {
+    seed({ "tree/models/post.yaml": "key: post\n" });
+    const plan = { applied: false, changes: [{ key: "post", kind: "collection", action: "noop" }] };
+    const { fetch, calls } = stubFetch([
+      { status: 404, text: "404 page not found\n", headers: { "Content-Type": "text/plain" } },
+      { status: 200, body: plan },
+      { status: 404, text: "404 page not found\n", headers: { "Content-Type": "text/plain" } },
+      { status: 200, body: { files: [{ path: "models/post.yaml", content: "key: post\n" }] } },
+    ]);
+    const io = testIo({ fetch, cwd: root, env });
+    expect(await run(["metadata", "diff", "--dir", "tree"], io)).toBe(0);
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://cms.example.com/api/v1/metadata/import",
+      "https://cms.example.com/api/v1/metadata/models/import",
+    ]);
+    expect(io.out()).toContain("No changes: 1 unchanged.");
+    expect(await run(["metadata", "pull", "--dir", "tree"], io)).toBe(0);
+    expect(calls[3]?.url.startsWith("https://cms.example.com/api/v1/metadata/models")).toBe(true);
+    expect(io.out()).toContain("wrote 1 file");
+  });
+
+  it("names the older server when the tree holds roles, or --prune, or --only roles is asked for", async () => {
+    seed({ "tree/models/post.yaml": "key: post\n", "tree/roles/r.yaml": "key: r\n" });
+    const notFound = { status: 404, text: "404 page not found\n", headers: { "Content-Type": "text/plain" } };
+    const { fetch } = stubFetch([notFound, notFound, notFound]);
+    const io = testIo({ fetch, cwd: root, env });
+    expect(await run(["metadata", "diff", "--dir", "tree"], io)).toBe(2);
+    expect(io.err()).toContain("predates the whole-tree metadata endpoints");
+    expect(await run(["metadata", "diff", "--dir", "tree", "--only", "models", "--prune"], io)).toBe(2);
+    expect(await run(["metadata", "pull", "--dir", "tree", "--only", "roles"], io)).toBe(2);
+  });
+
   it("pull passes --only through and reports what the server omitted", async () => {
     const { fetch, calls } = stubFetch([{ status: 200, body: { files: [{ path: "models/post.yaml", content: "key: post\n" }], omitted: ["roles", "sites"] } }]);
     const io = testIo({ fetch, cwd: root, env });

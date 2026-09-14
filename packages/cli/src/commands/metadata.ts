@@ -1,7 +1,8 @@
 import path from "node:path";
 import type { Command } from "commander";
 import { resolveContext, type Context, type GlobalOptions, type Io } from "../config.js";
-import { request } from "../api/http.js";
+import { PlenaryError } from "@plenary/client";
+import { request, type ApiResponse, type RequestOptions } from "../api/http.js";
 import { usageError } from "../errors.js";
 import { confirm } from "../input.js";
 import { toJson } from "../output.js";
@@ -36,6 +37,32 @@ function readTreeOrFail(root: string, kinds: Kind[]): YamlFile[] {
   return files;
 }
 
+const OLDER_SERVER =
+  "this server predates the whole-tree metadata endpoints: it can sync models and forms only";
+
+/**
+ * The whole-tree route, falling back to the models-only one a server from
+ * without them has, so an older instance keeps working for models and
+ * forms. Roles, sites and --prune have nowhere to go there and are refused
+ * with a message rather than a bare 404.
+ */
+async function metadataRequest<T>(
+  ctx: Context,
+  method: "GET" | "POST",
+  opts: RequestOptions,
+  needsWholeTree: boolean,
+): Promise<ApiResponse<T>> {
+  const path = method === "GET" ? "metadata" : "metadata/import";
+  try {
+    return await request<T>(ctx, method, path, opts);
+  } catch (err) {
+    if (!(err instanceof PlenaryError) || err.status !== 404 || err.code !== "http_404") throw err;
+    if (needsWholeTree) throw usageError(OLDER_SERVER);
+    const fallback = method === "GET" ? "metadata/models" : "metadata/models/import";
+    return request<T>(ctx, method, fallback, opts);
+  }
+}
+
 /**
  * Both diff and push: the plan is always previewed first, and a push with
  * --prune is confirmed against that preview before anything is deleted.
@@ -45,7 +72,8 @@ async function runImport(ctx: Context, root: string, opts: DirOption, apply: boo
   const files = readTreeOrFail(root, kinds);
   const prune = Boolean(opts.prune);
   const body = { files, apply: false, prune };
-  let res = await request<ImportResult>(ctx, "POST", "metadata/import", { body });
+  const wholeTree = prune || files.some((f) => !/^(models|forms)\//.test(f.path));
+  let res = await metadataRequest<ImportResult>(ctx, "POST", { body }, wholeTree);
   const deletes = res.data.changes.filter((c) => c.action === "delete");
 
   if (apply) {
@@ -53,7 +81,7 @@ async function runImport(ctx: Context, root: string, opts: DirOption, apply: boo
       if (!ctx.json) ctx.io.stdout.write(formatPlan(res.data, Boolean(opts.verbose)) + "\n");
       await confirm(ctx.io, `Delete ${deletes.length} ${deletes.length === 1 ? "entity" : "entities"} from the instance?`, Boolean(opts.yes));
     }
-    res = await request<ImportResult>(ctx, "POST", "metadata/import", { body: { ...body, apply: true } });
+    res = await metadataRequest<ImportResult>(ctx, "POST", { body: { ...body, apply: true } }, wholeTree);
   }
   if (ctx.json) ctx.io.stdout.write(toJson(res.data) + "\n");
   else ctx.io.stdout.write(formatPlan(res.data, Boolean(opts.verbose)) + "\n");
@@ -83,9 +111,13 @@ a user session (plenary login). See docs/CLI.md.`,
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
       const root = treeRoot(ctx, opts);
       const kinds = kindsOf(opts);
-      const res = await request<{ files: YamlFile[]; omitted?: string[] }>(ctx, "GET", "metadata", {
-        query: { only: kinds.join(",") },
-      });
+      const wholeTree = kinds.some((k) => k === "roles" || k === "sites") && Boolean(opts.only);
+      const res = await metadataRequest<{ files: YamlFile[]; omitted?: string[] }>(
+        ctx,
+        "GET",
+        { query: { only: kinds.join(",") } },
+        wholeTree,
+      );
       const result = writeTree(root, res.data.files, kinds);
       const omitted = res.data.omitted ?? [];
       if (ctx.json) {
