@@ -46,6 +46,8 @@ export interface Context {
   configPath?: string;
   json: boolean;
   debug: boolean;
+  /** The access token minted from a stored session, once this run has one. */
+  sessionToken?: string;
 }
 
 export const CONFIG_FILE = "plenary.json";
@@ -163,11 +165,4 @@ export function requireBaseUrl(ctx: Context): string {
     );
   }
   return ctx.baseUrl;
-}
-
-export function requireApiKey(ctx: Context): string {
-  if (!ctx.apiKey) {
-    throw usageError("no credential: pass --api-key or set PLENARY_API_KEY");
-  }
-  return ctx.apiKey;
 }

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { Command, CommanderError } from "commander";
 import type { Io } from "./config.js";
 import { describeError, exitCodeFor } from "./output.js";
+import { registerAdmin } from "./commands/admin.js";
 import { registerApi } from "./commands/api.js";
+import { registerAuth } from "./commands/auth.js";
 import { registerCatalog } from "./commands/catalog.js";
 import { registerEntries } from "./commands/entries.js";
 import { registerFormEntries } from "./commands/formentries.js";
@@ -39,12 +41,14 @@ export function createProgram(io: Io): Command {
     });
 
   registerInit(program, io);
+  registerAuth(program, io);
   registerStatus(program, io);
   registerMetadata(program, io);
   registerCatalog(program, io, "models");
   registerFormEntries(registerCatalog(program, io, "forms"), io);
   registerEntries(program, io);
   registerMedia(program, io);
+  registerAdmin(program, io);
   registerApi(program, io);
   return program;
 }

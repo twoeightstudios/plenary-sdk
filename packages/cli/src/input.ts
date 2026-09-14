@@ -71,3 +71,62 @@ export async function confirm(io: Io, question: string, yes: boolean): Promise<v
     rl.close();
   }
 }
+
+/** Prompts for one line on a terminal; without one, reads a line from stdin. */
+export async function readLine(io: Io, prompt: string): Promise<string> {
+  const rl = createInterface({ input: io.stdin, output: io.isTTY ? io.stderr : undefined, terminal: io.isTTY });
+  try {
+    if (!io.isTTY) {
+      const it = rl[Symbol.asyncIterator]();
+      const { value } = await it.next();
+      return (value ?? "").trim();
+    }
+    return (await rl.question(prompt)).trim();
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * Prompts for a secret without echoing it. On a terminal the input is put in
+ * raw mode and read a key at a time; otherwise a line is read from stdin, so
+ * a script can pipe a password in.
+ */
+export async function readSecret(io: Io, prompt: string): Promise<string> {
+  const stdin = io.stdin as NodeJS.ReadableStream & { setRawMode?: (raw: boolean) => void };
+  if (!io.isTTY || typeof stdin.setRawMode !== "function") return readLine(io, prompt);
+  io.stderr.write(prompt);
+  stdin.setRawMode(true);
+  stdin.resume();
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      let value = "";
+      const onData = (chunk: Buffer | string) => {
+        for (const ch of String(chunk)) {
+          const code = ch.charCodeAt(0);
+          if (code === 3) {
+            cleanup();
+            reject(usageError("aborted"));
+            return;
+          }
+          if (code === 13 || code === 10) {
+            cleanup();
+            io.stderr.write("\n");
+            resolve(value);
+            return;
+          }
+          if (code === 127 || code === 8) value = value.slice(0, -1);
+          else value += ch;
+        }
+      };
+      const cleanup = () => {
+        stdin.off("data", onData);
+        stdin.setRawMode?.(false);
+        stdin.pause();
+      };
+      stdin.on("data", onData);
+    });
+  } finally {
+    stdin.setRawMode?.(false);
+  }
+}

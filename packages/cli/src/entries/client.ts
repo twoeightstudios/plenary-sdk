@@ -1,6 +1,6 @@
 import { createClient, type PlenaryClient } from "@plenary/client";
-import { requireApiKey, requireBaseUrl, type Context } from "../config.js";
-import { request } from "../api/http.js";
+import { requireBaseUrl, type Context } from "../config.js";
+import { credentialHeaders, request } from "../api/http.js";
 import { usageError } from "../errors.js";
 
 interface Site {
@@ -27,14 +27,23 @@ export async function resolveLocale(ctx: Context, siteKey: string): Promise<stri
   return site.default_locale;
 }
 
-/** A @plenary/client for this run: the content reads go through it. */
+/**
+ * A @plenary/client for this run: the content reads go through it. The
+ * client only knows how to send an API key, so with a session instead the
+ * fetch it is given swaps the key header for the bearer token.
+ */
 export async function contentClient(ctx: Context): Promise<PlenaryClient> {
   const siteKey = requireSiteKey(ctx);
-  return createClient({
-    baseUrl: requireBaseUrl(ctx),
-    siteKey,
-    apiKey: requireApiKey(ctx),
-    locale: await resolveLocale(ctx, siteKey),
-    fetch: ctx.io.fetch,
-  });
+  const baseUrl = requireBaseUrl(ctx);
+  const auth = await credentialHeaders(ctx, "required");
+  const apiKey = auth["X-API-KEY"] ?? "";
+  const fetch: typeof globalThis.fetch = apiKey
+    ? ctx.io.fetch
+    : (input, init = {}) => {
+        const headers = new Headers(init.headers);
+        headers.delete("X-API-KEY");
+        for (const [k, v] of Object.entries(auth)) headers.set(k, v);
+        return ctx.io.fetch(input, { ...init, headers });
+      };
+  return createClient({ baseUrl, siteKey, apiKey, locale: await resolveLocale(ctx, siteKey), fetch });
 }

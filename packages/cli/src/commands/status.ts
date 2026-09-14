@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import { PlenaryError } from "@plenary/client";
 import { resolveContext, type GlobalOptions, type Io } from "../config.js";
-import { request } from "../api/http.js";
+import { credentialHeaders, request } from "../api/http.js";
 import { CliError } from "../errors.js";
 import { toJson } from "../output.js";
 
@@ -37,9 +37,10 @@ export function registerStatus(program: Command, io: Io): void {
       // A server without API-key support on /auth/me answers /auth/me with 403 for a key it
       // accepted: the key authenticated, the server just cannot describe it.
       let undescribed = false;
-      if (ctx.apiKey) {
+      const headers = await credentialHeaders(ctx, "optional");
+      if (Object.keys(headers).length > 0) {
         try {
-          me = (await request<Me>(ctx, "GET", "/api/v1/auth/me")).data;
+          me = (await request<Me>(ctx, "GET", "/api/v1/auth/me", { auth: "none", headers })).data;
         } catch (err) {
           if (!(err instanceof PlenaryError)) throw err;
           if (err.status === 403) undescribed = true;
@@ -74,13 +75,13 @@ export function registerStatus(program: Command, io: Io): void {
           me.sites.length ? `, sites ${me.sites.join(", ")}` : ""
         })`);
       } else if (me?.principal === "user") {
-        lines.push(`Credential user session, role ${me.role_name ?? me.role}`);
+        lines.push(`Credential user session (stored login), role ${me.role_name ?? me.role}`);
       } else if (credentialError) {
         lines.push(`Credential rejected: ${credentialError.code} (HTTP ${credentialError.status})`);
       } else if (undescribed) {
         lines.push("Credential API key accepted (this server predates API-key support on /auth/me and cannot describe the key)");
       } else {
-        lines.push("Credential none (set PLENARY_API_KEY or pass --api-key)");
+        lines.push("Credential none (set PLENARY_API_KEY, pass --api-key, or run `plenary login`)");
       }
       if (ctx.configPath) lines.push(`Config     ${ctx.configPath}`);
       io.stdout.write(lines.join("\n") + "\n");

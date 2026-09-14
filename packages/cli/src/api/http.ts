@@ -1,5 +1,31 @@
 import { errorFromResponse } from "@plenary/client";
-import { requireApiKey, requireBaseUrl, type Context } from "../config.js";
+import { requireBaseUrl, type Context } from "../config.js";
+import { usageError } from "../errors.js";
+import { sessionAccessToken } from "../session.js";
+
+/**
+ * Which credential a request carries. A configured API key wins over a
+ * stored session for content work, so a person's login never silently
+ * becomes the actor of a deploy job that also has a key; a session is what
+ * admin work needs, since a key can never hold admin:* capabilities.
+ */
+export type AuthMode = "required" | "optional" | "none" | "session";
+
+export async function credentialHeaders(ctx: Context, mode: AuthMode): Promise<Record<string, string>> {
+  if (mode === "none") return {};
+  if (mode === "session") {
+    const token = await sessionAccessToken(ctx);
+    if (!token) throw usageError("this command needs a user session: run `plenary login`");
+    return { Authorization: `Bearer ${token}` };
+  }
+  if (ctx.apiKey) return { "X-API-KEY": ctx.apiKey };
+  const token = await sessionAccessToken(ctx);
+  if (token) return { Authorization: `Bearer ${token}` };
+  if (mode === "required") {
+    throw usageError("no credential: pass --api-key, set PLENARY_API_KEY, or run `plenary login`");
+  }
+  return {};
+}
 
 export interface RequestOptions {
   /** Query parameters; undefined values are dropped. */
@@ -10,10 +36,11 @@ export interface RequestOptions {
   form?: FormData;
   headers?: Record<string, string>;
   /**
-   * "required" (default) refuses to run without a key; "optional" sends one
-   * when present; "none" never sends one (the health check).
+   * "required" (default) refuses to run without a credential; "optional"
+   * sends one when there is one; "none" never does (the health check);
+   * "session" insists on a user login (admin routes).
    */
-  auth?: "required" | "optional" | "none";
+  auth?: AuthMode;
   /** Return a non-2xx response instead of throwing its PlenaryError. */
   allowError?: boolean;
 }
@@ -38,10 +65,7 @@ export async function request<T = unknown>(
   opts: RequestOptions = {},
 ): Promise<ApiResponse<T>> {
   const base = requireBaseUrl(ctx);
-  const auth = opts.auth ?? "required";
-  const headers: Record<string, string> = { ...opts.headers };
-  if (auth === "required") headers["X-API-KEY"] = requireApiKey(ctx);
-  else if (auth === "optional" && ctx.apiKey) headers["X-API-KEY"] = ctx.apiKey;
+  const headers: Record<string, string> = { ...opts.headers, ...(await credentialHeaders(ctx, opts.auth ?? "required")) };
 
   const url = new URL(base + apiPath(path));
   for (const [k, v] of Object.entries(opts.query ?? {})) {
