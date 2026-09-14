@@ -1,0 +1,30 @@
+{
+  "name": "@plenary/cli",
+  "version": "0.2.3",
+  "description": "Plenary command-line client: metadata sync, content automation, and a raw API escape hatch.",
+  "type": "module",
+  "bin": {
+    "plenary": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@plenary/client": "workspace:*",
+    "commander": "^15.0.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2"
+  },
+  "license": "MIT"
+}
