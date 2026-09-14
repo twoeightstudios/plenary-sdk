@@ -4,6 +4,9 @@ import type { Io } from "./config.js";
 import { describeError, exitCodeFor } from "./output.js";
 import { registerApi } from "./commands/api.js";
 import { registerCatalog } from "./commands/catalog.js";
+import { registerEntries } from "./commands/entries.js";
+import { registerFormEntries } from "./commands/formentries.js";
+import { registerMedia } from "./commands/media.js";
 import { registerMetadata } from "./commands/metadata.js";
 import { registerInit } from "./commands/init.js";
 import { registerStatus } from "./commands/status.js";
@@ -39,7 +42,9 @@ export function createProgram(io: Io): Command {
   registerStatus(program, io);
   registerMetadata(program, io);
   registerCatalog(program, io, "models");
-  registerCatalog(program, io, "forms");
+  registerFormEntries(registerCatalog(program, io, "forms"), io);
+  registerEntries(program, io);
+  registerMedia(program, io);
   registerApi(program, io);
   return program;
 }

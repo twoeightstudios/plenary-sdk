@@ -1,0 +1,267 @@
+import type { Command } from "commander";
+import type { Entry, ListOptions, PlenaryClient } from "@plenary/client";
+import { resolveContext, type Context, type GlobalOptions, type Io } from "../config.js";
+import { request } from "../api/http.js";
+import { CliError, usageError } from "../errors.js";
+import { confirm, readObject, readText } from "../input.js";
+import { formatTable, toJson } from "../output.js";
+import { contentClient, requireSiteKey } from "../entries/client.js";
+import { toListOptions, toReadOptions, type ListFlags } from "../entries/query.js";
+
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
+/** The flags every listing command shares, declared once. */
+function withListFlags(cmd: Command): Command {
+  return cmd
+    .option("-w, --where <field=value>", "filter: field=value or field=$op:value (repeatable)", collect, [])
+    .option("--filters <json>", "a filter tree (inline JSON, @file, or -); excludes --where")
+    .option("-s, --sort <field[:dir]>", "sort field, asc unless :desc (repeatable, in precedence order)", collect, [])
+    .option("--limit <n>", "page size")
+    .option("--offset <n>", "rows to skip")
+    .option("--include <fields>", "comma-separated data fields to return")
+    .option("--exclude <fields>", "comma-separated data fields to omit")
+    .option("--hydrate <field[=subfields]>", "hydrate a reference field (repeatable)", collect, [])
+    .option("--count", "ask for the total and show it");
+}
+
+/** The intrinsic flags a create or update accepts beside --data. */
+interface WriteFlags {
+  data?: string;
+  slug?: string;
+  folder?: string;
+  note?: string;
+  publishAt?: string;
+  unpublishAt?: string;
+}
+
+function withWriteFlags(cmd: Command): Command {
+  return cmd
+    .option("-d, --data <json>", "the field values as a JSON object (inline, @file, or -)")
+    .option("--slug <slug>")
+    .option("--folder <id>", "content folder id")
+    .option("--note <text>", "revision note (required by models with Require Change Notes)")
+    .option("--publish-at <iso>", "schedule a publish")
+    .option("--unpublish-at <iso>", "schedule an unpublish");
+}
+
+/** The write body the Content API takes. */
+interface EntryBody {
+  fields: Record<string, unknown>;
+  slug?: string;
+  locale?: string;
+  folder_id?: string | null;
+  publish_at?: string | null;
+  unpublish_at?: string | null;
+  note?: string;
+}
+
+function entryRow(e: Entry): string[] {
+  return [e.id, e.status, e.slug ?? "", e.title ?? "", e.updated_at];
+}
+
+const ENTRY_HEADER = ["ID", "STATUS", "SLUG", "TITLE", "UPDATED"];
+
+const PAGE = 100;
+
+/** Every entry matching the options, one page at a time. */
+async function* pageAll(client: PlenaryClient, model: string, opts: ListOptions): AsyncGenerator<Entry> {
+  const limit = opts.limit ?? PAGE;
+  let offset = opts.offset ?? 0;
+  for (;;) {
+    const { items } = await client.listEntries(model, { ...opts, limit, offset, count: false });
+    for (const e of items) yield e;
+    if (items.length < limit) return;
+    offset += items.length;
+  }
+}
+
+async function publish(ctx: Context, id: string, action: "publish" | "unpublish"): Promise<Entry> {
+  return (await request<Entry>(ctx, "POST", `content/${encodeURIComponent(id)}/${action}`)).data;
+}
+
+export function registerEntries(program: Command, io: Io): void {
+  const entries = program.command("entries").description("Content entries");
+
+  withListFlags(entries.command("list").description("List a model's entries").argument("<model>")).action(
+    async (model: string, flags: ListFlags, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const client = await contentClient(ctx);
+      const result = await client.listEntries(model, await toListOptions(flags, io.stdin));
+      if (ctx.json) {
+        io.stdout.write(toJson(result) + "\n");
+        return;
+      }
+      io.stdout.write(formatTable(result.items.map(entryRow), ENTRY_HEADER) + "\n");
+      if (result.total !== undefined) io.stdout.write(`${result.items.length} of ${result.total}\n`);
+    },
+  );
+
+  entries
+    .command("get")
+    .description("Print one entry as JSON; omit the slug for a singleton")
+    .argument("<model>")
+    .argument("[slug-or-id]")
+    .option("--include <fields>")
+    .option("--exclude <fields>")
+    .option("--hydrate <field[=subfields]>", "hydrate a reference field (repeatable)", collect, [])
+    .action(async (model: string, slug: string | undefined, flags: ListFlags, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const client = await contentClient(ctx);
+      const opts = await toReadOptions(flags);
+      const entry = slug === undefined ? await client.getSingleton(model, opts) : await client.getEntry(model, slug, opts);
+      io.stdout.write(toJson(entry) + "\n");
+    });
+
+  withWriteFlags(entries.command("create").description("Create a draft entry").argument("<model>"))
+    .option("--publish", "publish it right after creating")
+    .action(async (model: string, flags: WriteFlags & { publish?: boolean }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const siteKey = requireSiteKey(ctx);
+      if (flags.data === undefined) throw usageError("--data is required");
+      const body: EntryBody = { fields: await readObject(flags.data, io.stdin) };
+      if (ctx.locale) body.locale = ctx.locale;
+      applyWriteFlags(body, flags);
+      let entry = (
+        await request<Entry>(ctx, "POST", `content/${encodeURIComponent(model)}`, { query: { site_key: siteKey }, body })
+      ).data;
+      if (flags.publish) entry = await publish(ctx, entry.id, "publish");
+      report(ctx, entry, "created");
+    });
+
+  withWriteFlags(
+    entries
+      .command("update")
+      .description("Update an entry: --data is merged into its fields (a null removes one)")
+      .argument("<model>")
+      .argument("<slug-or-id>"),
+  ).action(async (model: string, slug: string, flags: WriteFlags, cmd: Command) => {
+    const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+    const client = await contentClient(ctx);
+    const current = await client.getEntry(model, slug);
+    const fields: Record<string, unknown> = { ...current.data };
+    if (flags.data !== undefined) {
+      for (const [k, v] of Object.entries(await readObject(flags.data, io.stdin))) {
+        if (v === null) delete fields[k];
+        else fields[k] = v;
+      }
+    }
+    // PUT replaces the whole entry, so everything not being changed is carried.
+    const body: EntryBody = {
+      fields,
+      slug: current.slug ?? undefined,
+      locale: current.locale ?? undefined,
+      folder_id: current.folder_id,
+      publish_at: current.publish_at,
+      unpublish_at: current.unpublish_at,
+    };
+    applyWriteFlags(body, flags);
+    const entry = (await request<Entry>(ctx, "PUT", `content/${encodeURIComponent(current.id)}`, { body })).data;
+    report(ctx, entry, "updated");
+  });
+
+  entries
+    .command("delete")
+    .description("Delete an entry (recoverable from history while the model tracks revisions)")
+    .argument("<id>")
+    .option("--note <text>", "revision note")
+    .option("-y, --yes", "do not ask")
+    .action(async (id: string, flags: { note?: string; yes?: boolean }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      await confirm(io, `Delete entry ${id}?`, Boolean(flags.yes));
+      await request(ctx, "DELETE", `content/${encodeURIComponent(id)}`, { query: { note: flags.note } });
+      if (ctx.json) io.stdout.write(toJson({ id, deleted: true }) + "\n");
+      else io.stdout.write(`deleted ${id}\n`);
+    });
+
+  for (const action of ["publish", "unpublish"] as const) {
+    entries
+      .command(action)
+      .description(`${action === "publish" ? "Publish" : "Unpublish"} an entry now`)
+      .argument("<id>")
+      .action(async (id: string, _flags: unknown, cmd: Command) => {
+        const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+        report(ctx, await publish(ctx, id, action), action === "publish" ? "published" : "unpublished");
+      });
+  }
+
+  withListFlags(
+    entries.command("export").description("Write every matching entry to stdout as NDJSON").argument("<model>"),
+  ).action(async (model: string, flags: ListFlags, cmd: Command) => {
+    const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+    const client = await contentClient(ctx);
+    for await (const e of pageAll(client, model, await toListOptions(flags, io.stdin))) {
+      io.stdout.write(JSON.stringify(e) + "\n");
+    }
+  });
+
+  entries
+    .command("import")
+    .description("Create one entry per NDJSON line (exported entries or {fields, slug, …} bodies)")
+    .argument("<model>")
+    .argument("<file>", "a file, or - for stdin")
+    .option("--publish", "publish each entry after creating it")
+    .addHelpText(
+      "after",
+      `
+Every line is tried; a line that fails is reported with its number and the
+run continues, exiting 1 at the end if any failed.`,
+    )
+    .action(async (model: string, file: string, flags: { publish?: boolean }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const siteKey = requireSiteKey(ctx);
+      const text = await readText(file === "-" ? "-" : `@${file}`, io.stdin);
+      let failed = 0;
+      let n = 0;
+      for (const raw of text.split("\n")) {
+        const line = raw.trim();
+        if (line === "") continue;
+        n++;
+        try {
+          const body = importBody(JSON.parse(line) as Record<string, unknown>, ctx);
+          let entry = (
+            await request<Entry>(ctx, "POST", `content/${encodeURIComponent(model)}`, {
+              query: { site_key: siteKey },
+              body,
+            })
+          ).data;
+          if (flags.publish) entry = await publish(ctx, entry.id, "publish");
+          io.stdout.write(`ok    ${entry.id}${entry.slug ? `  ${entry.slug}` : ""}\n`);
+        } catch (err) {
+          failed++;
+          const why = err instanceof Error ? (err as { code?: string }).code ?? err.message : String(err);
+          io.stdout.write(`fail  line ${n}: ${why}\n`);
+        }
+      }
+      io.stderr.write(`${n - failed} created, ${failed} failed\n`);
+      if (failed) throw new CliError("", 1);
+    });
+}
+
+function applyWriteFlags(body: EntryBody, flags: WriteFlags): void {
+  if (flags.slug !== undefined) body.slug = flags.slug;
+  if (flags.folder !== undefined) body.folder_id = flags.folder;
+  if (flags.publishAt !== undefined) body.publish_at = flags.publishAt;
+  if (flags.unpublishAt !== undefined) body.unpublish_at = flags.unpublishAt;
+  if (flags.note !== undefined) body.note = flags.note;
+}
+
+/** An exported entry (`data`) or a bare write body (`fields`) → the write body. */
+function importBody(line: Record<string, unknown>, ctx: Context): EntryBody {
+  if ("fields" in line) return line as unknown as EntryBody;
+  if (!("data" in line)) throw usageError("expected an object with fields or data");
+  const e = line as Partial<Entry>;
+  const body: EntryBody = { fields: (e.data ?? {}) as Record<string, unknown> };
+  if (e.slug) body.slug = e.slug;
+  if (e.locale ?? ctx.locale) body.locale = e.locale ?? ctx.locale;
+  if (e.folder_id) body.folder_id = e.folder_id;
+  if (e.publish_at) body.publish_at = e.publish_at;
+  if (e.unpublish_at) body.unpublish_at = e.unpublish_at;
+  return body;
+}
+
+function report(ctx: Context, entry: Entry, verb: string): void {
+  if (ctx.json) ctx.io.stdout.write(toJson(entry) + "\n");
+  else ctx.io.stdout.write(`${verb} ${entry.id}${entry.slug ? `  ${entry.slug}` : ""}  (${entry.status})\n`);
+}

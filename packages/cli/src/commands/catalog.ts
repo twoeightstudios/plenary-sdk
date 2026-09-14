@@ -31,7 +31,7 @@ interface CatalogDetail extends CatalogItem {
 }
 
 /** `models` and `forms` are the same surface at two paths. */
-export function registerCatalog(program: Command, io: Io, name: "models" | "forms"): void {
+export function registerCatalog(program: Command, io: Io, name: "models" | "forms"): Command {
   const group = program.command(name).description(name === "models" ? "Content models and objects" : "Forms");
 
   group
@@ -92,4 +92,6 @@ export function registerCatalog(program: Command, io: Io, name: "models" | "form
         formatTable(head) + "\n\n" + formatTable(fields, ["FIELD", "TYPE", "NAME", ""]) + "\n",
       );
     });
+
+  return group;
 }
