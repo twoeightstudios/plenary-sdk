@@ -159,12 +159,14 @@ function annotate(
   id: string,
   element: ReactNode,
   opts: RenderOptions,
+  empty?: string,
 ): ReactNode {
   if (!opts.annotate && !opts.styledIds.has(id)) return element;
   return (
     <div
       key={nodeKey(id, opts)}
       data-plenary-id={id}
+      data-plenary-empty={empty}
       style={{ display: "contents" }}
     >
       {element}
@@ -216,7 +218,18 @@ function renderNode(node: PlenaryNode, opts: RenderOptions): ReactNode {
     node.id,
     createElement(Component, { ...props, key }, children),
     opts,
+    opts.annotate && isEmptyContainer(node) ? node.component : undefined,
   );
+}
+
+/**
+ * A built-in layout block with nothing in it. Editor previews mark these
+ * (`data-plenary-empty`) so the bridge can hatch them and hold them open to a
+ * clickable size; custom components are left alone.
+ */
+function isEmptyContainer(node: PlenaryNode): boolean {
+  if (node.component !== "box" && node.component !== "section") return false;
+  return !Object.values(node.slots ?? {}).some((children) => children.length > 0);
 }
 
 export interface SyncRenderOptions {

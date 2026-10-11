@@ -448,3 +448,30 @@ describe("Video with a deleted asset", () => {
     expect(out).not.toContain("data-plenary-video-missing");
   });
 });
+
+describe("empty built-in containers", () => {
+  const doc: PlenaryDocument = {
+    version: 1,
+    root: [
+      { id: "empty-box", component: "box", props: {}, slots: { children: [] } },
+      { id: "bare-section", component: "section", props: {} },
+      {
+        id: "full-box",
+        component: "box",
+        props: {},
+        slots: { children: [{ id: "t", component: "text", props: { content: "Hi" } }] },
+      },
+    ],
+  };
+
+  it("are marked with their kind on editor renders", () => {
+    const out = renderToStaticMarkup(renderDocumentSync(doc, { annotate: true }) as ReactNode);
+    expect(out).toContain('data-plenary-id="empty-box" data-plenary-empty="box"');
+    expect(out).toContain('data-plenary-id="bare-section" data-plenary-empty="section"');
+    expect(out).not.toMatch(/data-plenary-id="full-box" data-plenary-empty/);
+  });
+
+  it("are not marked on published renders", async () => {
+    expect(await html(doc)).not.toContain("data-plenary-empty");
+  });
+});

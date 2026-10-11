@@ -21,6 +21,9 @@ import {
   type RenderPayload,
   type PatchPayload,
   type HighlightPayload,
+  type InitPayload,
+  type NodeRect,
+  type RectsPayload,
   type CanvasDragDropPayload,
   type CanvasDragPayload,
   type CanvasDropPayload,
@@ -218,6 +221,9 @@ export function PlenaryBridge({
   // whatever is hovered (a tree row or a preview element). Drawn with distinct styles.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  // The console draws those outlines itself (`init.overlay`): report where the
+  // nodes are instead of drawing them here.
+  const [overlay, setOverlay] = useState(false);
   const [dropHint, setDropHint] = useState<DropHint | null>(null);
   const consoleOrigin = useRef<string | null>(null);
   // Nodes whose DOM must be rebuilt from the document on the next render (their
@@ -388,6 +394,7 @@ export function PlenaryBridge({
         case "init":
           consoleOrigin.current = e.origin;
           setActive(true);
+          setOverlay((msg.payload as InitPayload | undefined)?.overlay === true);
           send(
             "manifest",
             { components: getManifest(), theme: getTheme() } satisfies ManifestPayload,
@@ -465,6 +472,26 @@ export function PlenaryBridge({
     };
   }, [editorOrigins, sdkVersion, region, send, endEdit]);
 
+  // For a console drawing its own selection chrome, report where the highlighted
+  // nodes are. Measured every frame for the same reason the in-frame outline is
+  // (scrolls, reflows, late-loading images), but sent only when a box changes.
+  useEffect(() => {
+    if (!overlay) return;
+    let frame = 0;
+    let last = "";
+    const measure = () => {
+      const payload: RectsPayload = { selected: measureNode(selectedId), hover: measureNode(hoverId) };
+      const key = JSON.stringify(payload);
+      if (key !== last) {
+        last = key;
+        send("rects", payload);
+      }
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    return () => cancelAnimationFrame(frame);
+  }, [overlay, selectedId, hoverId, send]);
+
   const beginEdit = (nodeId: string, el: HTMLElement) => {
     endEdit(true); // switching targets commits the previous session
     const onBlur = () => endEdit(true);
@@ -528,18 +555,49 @@ export function PlenaryBridge({
       onDrop={onDrop}
       onDragLeave={onDragLeave}
     >
+      <style data-plenary-editor="" dangerouslySetInnerHTML={{ __html: EDITOR_CSS }} />
       {regionDoc ? renderDocumentSync(regionDoc, { annotate: true, remountKeys: remountEpochs }) : null}
       {regionDoc
         ? videoControlsBadgeIds(regionDoc).map((id) => <VideoControlsBadge key={id} nodeId={id} />)
         : null}
-      {selectedId ? <HighlightOverlay nodeId={selectedId} variant="selected" /> : null}
-      {hoverId && hoverId !== selectedId ? (
+      {selectedId && !overlay ? <HighlightOverlay nodeId={selectedId} variant="selected" /> : null}
+      {hoverId && hoverId !== selectedId && !overlay ? (
         <HighlightOverlay nodeId={hoverId} variant="hover" />
       ) : null}
       {dropHint ? <DropIndicator hint={dropHint} /> : null}
     </div>
   );
 }
+
+/**
+ * Editor-only styling for empty built-in layout blocks (the renderer marks them
+ * `data-plenary-empty`): a diagonal hatch, a dashed bound and an "empty box"
+ * pill, so whitespace reads as a block. They are also held open to an 18px
+ * minimum so a block with no content and no padding can still be clicked —
+ * the one place the preview's layout departs from the published page.
+ *
+ * Unimportant on purpose: the compiled editor styles are `!important`, so an
+ * author's own min-height or position still wins. The hatch is drawn on a
+ * pseudo-element, not the background, so an author's background never hides it.
+ */
+const EDITOR_ACCENT = "9, 142, 246"; // the console's primary
+const EDITOR_CSS = `
+[data-plenary-empty] > * { position: relative; min-height: 18px; }
+[data-plenary-empty] > *::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(-45deg, rgba(${EDITOR_ACCENT}, 0.28) 0 1px, transparent 1px 8px);
+  outline: 1px dashed rgba(${EDITOR_ACCENT}, 0.6); outline-offset: -1px;
+}
+[data-plenary-empty] > *::after {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  padding: 1px 8px; border: 1px solid rgba(${EDITOR_ACCENT}, 0.4); border-radius: 9999px;
+  background: #fff; color: rgb(${EDITOR_ACCENT});
+  font: 600 10px/14px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap;
+  pointer-events: none;
+}
+[data-plenary-empty="box"] > *::after { content: "empty box"; }
+[data-plenary-empty="section"] > *::after { content: "empty section"; }
+`;
 
 /** The live insertion indicator drawn over the canvas while dragging a component. */
 function DropIndicator({ hint }: { hint: DropHint }) {
@@ -589,15 +647,27 @@ const OUTLINE_STYLE: Record<"selected" | "hover", CSSProperties> = {
 // edit that reflows the page above it. Re-measuring every frame tracks all of
 // those without enumerating them; state changes only when the box actually
 // does, so a still page costs one measurement per frame and no re-render.
+function nodeBox(nodeId: string): HTMLElement | null {
+  const marker = document.querySelector(`[data-plenary-id="${CSS.escape(nodeId)}"]`);
+  // Markers use display:contents (no box of their own), so measure the child.
+  return (marker?.firstElementChild as HTMLElement | null) ?? (marker as HTMLElement | null);
+}
+
+/** A node's box for the `rects` report; null when it is absent or renders no box (display: none). */
+function measureNode(nodeId: string | null): NodeRect | null {
+  const el = nodeId ? nodeBox(nodeId) : null;
+  if (!el || el.getClientRects().length === 0) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}
+
 function useNodeRect(nodeId: string): DOMRect | null {
   const [rect, setRect] = useState<DOMRect | null>(null);
 
   useEffect(() => {
     let frame = 0;
     const measure = () => {
-      const marker = document.querySelector(`[data-plenary-id="${CSS.escape(nodeId)}"]`);
-      // Markers use display:contents (no box of their own), so measure the child.
-      const target = (marker?.firstElementChild as HTMLElement | null) ?? (marker as HTMLElement | null);
+      const target = nodeBox(nodeId);
       const next = target ? target.getBoundingClientRect() : null;
       setRect((prev) => (sameBox(prev, next) ? prev : next));
       frame = requestAnimationFrame(measure);

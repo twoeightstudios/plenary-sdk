@@ -61,6 +61,12 @@ export interface InitPayload {
   entryId: string;
   modelKey: string;
   editorOrigin: string;
+  /**
+   * The console draws the selection and hover chrome itself, over its artboard,
+   * from the boxes the bridge reports in `rects`. The bridge then stops drawing
+   * its own outlines. Absent (an older console) keeps the in-frame outlines.
+   */
+  overlay?: boolean;
 }
 
 /** `manifest` — the full component catalog (built-ins + custom) and theme. */
@@ -105,6 +111,25 @@ export interface HoverPayload {
 export interface HighlightPayload {
   selectedId: string | null;
   hoverId: string | null;
+}
+
+/** A node's box in the page's viewport coordinates (CSS px), as `getBoundingClientRect` reports it. */
+export interface NodeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * `rects` — where the highlighted nodes currently are, for a console that draws
+ * the selection chrome itself (`init.overlay`). Sent whenever either box changes
+ * — a highlight, a scroll, a reflow. Null when the channel is clear or the node
+ * renders no box.
+ */
+export interface RectsPayload {
+  selected: NodeRect | null;
+  hover: NodeRect | null;
 }
 
 /** Where a component dropped on the live canvas should land, in tree terms. */
@@ -206,6 +231,7 @@ export type PatchMessage = PlenaryMessage<"patch", PatchPayload>;
 export type SelectMessage = PlenaryMessage<"select", SelectPayload>;
 export type HoverMessage = PlenaryMessage<"hover", HoverPayload>;
 export type HighlightMessage = PlenaryMessage<"highlight", HighlightPayload>;
+export type RectsMessage = PlenaryMessage<"rects", RectsPayload>;
 export type CanvasDropMessage = PlenaryMessage<"canvasDrop", CanvasDropPayload>;
 export type CanvasDragOverMessage = PlenaryMessage<"canvasDragOver", CanvasDragPayload>;
 export type CanvasDragLeaveMessage = PlenaryMessage<"canvasDragLeave", Record<string, never>>;
@@ -222,6 +248,7 @@ export type IframeToConsoleMessage =
   | ManifestMessage
   | SelectMessage
   | HoverMessage
+  | RectsMessage
   | CanvasDropMessage
   | SizeMessage
   | WheelMessage
@@ -252,6 +279,7 @@ export interface PlenaryMessagePayloads {
   select: SelectPayload;
   hover: HoverPayload;
   highlight: HighlightPayload;
+  rects: RectsPayload;
   canvasDrop: CanvasDropPayload;
   canvasDragOver: CanvasDragPayload;
   canvasDragLeave: Record<string, never>;

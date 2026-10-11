@@ -553,6 +553,53 @@ describe("PlenaryBridge — highlight overlay", () => {
     expect(outline()?.style.outline).toBe("2px solid #4f46e5");
   });
 
+  describe("when the console draws the chrome (init.overlay)", () => {
+    beforeEach(() => {
+      // jsdom lays nothing out, so every element reports no client rects.
+      vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+        () => [{}] as unknown as DOMRectList,
+      );
+      deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE, overlay: true });
+    });
+
+    it("reports the highlighted boxes instead of drawing outlines", () => {
+      deliver("highlight", { selectedId: "t1", hoverId: "t2" });
+      expect(outlines()).toHaveLength(0);
+      const [msg, origin] = lastOf("rects");
+      expect(origin).toBe(CONSOLE);
+      expect(msg.payload).toEqual({
+        selected: { x: 20, y: 100, width: 200, height: 50 },
+        hover: { x: 20, y: 100, width: 200, height: 50 },
+      });
+    });
+
+    it("re-reports only when a box moves", () => {
+      deliver("highlight", { selectedId: "t1", hoverId: null });
+      const count = () => sentTypes().filter((t) => t === "rects").length;
+      const before = count();
+      tick();
+      expect(count()).toBe(before); // still page: nothing new to say
+
+      box = { ...box, top: 40 };
+      tick();
+      expect(count()).toBe(before + 1);
+      expect(lastOf("rects")[0].payload.selected.y).toBe(40);
+    });
+
+    it("reports a cleared channel as null", () => {
+      deliver("highlight", { selectedId: "t1", hoverId: null });
+      deliver("highlight", { selectedId: null, hoverId: null });
+      expect(lastOf("rects")[0].payload).toEqual({ selected: null, hover: null });
+    });
+  });
+
+  it("keeps drawing its own outlines for a console that did not ask for rects", () => {
+    deliver("init", { entryId: "e1", modelKey: "page", editorOrigin: CONSOLE });
+    deliver("highlight", { selectedId: "t1", hoverId: null });
+    expect(outlines()).toHaveLength(1);
+    expect(sentTypes()).not.toContain("rects");
+  });
+
   function badge(): HTMLElement | null {
     return document.querySelector("[data-plenary-video-controls-badge]");
   }
