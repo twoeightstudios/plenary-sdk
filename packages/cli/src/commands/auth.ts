@@ -157,7 +157,7 @@ $XDG_CONFIG_HOME/plenary/credentials.json, keyed by instance.`,
           }`,
         );
       }
-      if (lines.length === 0) lines.push("no credentials: set PLENARY_API_KEY or run `plenary login`");
+      if (lines.length === 0) lines.push("no credentials: set PLENARY_CLI_API_KEY or run `plenary login`");
       io.stdout.write((ctx.json ? toJson(out) : lines.join("\n")) + "\n");
     });
 }

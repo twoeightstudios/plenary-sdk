@@ -138,7 +138,7 @@ export function resolveContext(opts: GlobalOptions, io: Io): Context {
   return {
     io,
     baseUrl: baseUrl ? baseUrl.replace(/\/+$/, "") : undefined,
-    apiKey: opts.apiKey ?? env.PLENARY_API_KEY,
+    apiKey: opts.apiKey ?? env.PLENARY_CLI_API_KEY,
     siteKey: opts.site ?? env.PLENARY_SITE_KEY ?? file.siteKey,
     locale: opts.locale ?? env.PLENARY_LOCALE ?? file.locale,
     metadataDir: env.PLENARY_METADATA_DIR ?? file.metadataDir ?? DEFAULT_METADATA_DIR,

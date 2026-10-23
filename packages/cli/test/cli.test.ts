@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { run } from "../src/cli.js";
 import { stubFetch, testIo } from "./helpers.js";
 
-const base = { PLENARY_BASE_URL: "https://cms.example.com", PLENARY_API_KEY: "pln_prv_k" };
+const base = { PLENARY_BASE_URL: "https://cms.example.com", PLENARY_CLI_API_KEY: "pln_prv_k" };
 
 describe("plenary api", () => {
   it("prints the JSON body and exits 0", async () => {
@@ -105,7 +105,7 @@ describe("plenary init", () => {
   });
 
   it("writes plenary.json from flags and env, without the key, and refuses to overwrite", async () => {
-    const io = testIo({ cwd: dir, env: { PLENARY_SITE_KEY: "main", PLENARY_API_KEY: "secret" } });
+    const io = testIo({ cwd: dir, env: { PLENARY_SITE_KEY: "main", PLENARY_CLI_API_KEY: "secret" } });
     expect(await run(["init", "--base-url", "https://cms.example.com/", "--dir", "cms"], io)).toBe(0);
     const written = readFileSync(path.join(dir, "plenary.json"), "utf8");
     expect(JSON.parse(written)).toEqual({ baseUrl: "https://cms.example.com", siteKey: "main", locale: "en-us", metadataDir: "cms" });

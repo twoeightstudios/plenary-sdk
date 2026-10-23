@@ -6,7 +6,7 @@ import { run } from "../src/cli.js";
 import { parseSort, parseWhere } from "../src/entries/query.js";
 import { stubFetch, testIo } from "./helpers.js";
 
-const env = { PLENARY_BASE_URL: "https://cms.example.com", PLENARY_API_KEY: "pln_prv_k", PLENARY_SITE_KEY: "main", PLENARY_LOCALE: "en-us" };
+const env = { PLENARY_BASE_URL: "https://cms.example.com", PLENARY_CLI_API_KEY: "pln_prv_k", PLENARY_SITE_KEY: "main", PLENARY_LOCALE: "en-us" };
 
 const entry = {
   id: "e1", site_key: "main", model_key: "post", slug: "hello", locale: "en-us", title: "Hello", status: "draft",

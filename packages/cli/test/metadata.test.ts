@@ -15,7 +15,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const env = { PLENARY_BASE_URL: "https://cms.example.com", PLENARY_API_KEY: "pln_prv_k" };
+const env = { PLENARY_BASE_URL: "https://cms.example.com", PLENARY_CLI_API_KEY: "pln_prv_k" };
 
 function seed(files: Record<string, string>) {
   for (const [rel, content] of Object.entries(files)) {
@@ -121,7 +121,7 @@ describe("plenary metadata", () => {
   it("pull writes the server's files into the configured directory and reports stale ones", async () => {
     seed({ "plenary.json": JSON.stringify({ baseUrl: "https://cms.example.com", metadataDir: "cms" }), "cms/models/gone.yaml": "x" });
     const { fetch, calls } = stubFetch([{ status: 200, body: { files: [{ path: "models/post.yaml", content: "key: post\n" }] } }]);
-    const io = testIo({ fetch, cwd: root, env: { PLENARY_API_KEY: "k" } });
+    const io = testIo({ fetch, cwd: root, env: { PLENARY_CLI_API_KEY: "k" } });
     expect(await run(["metadata", "pull"], io)).toBe(0);
     expect(calls[0]?.url).toBe("https://cms.example.com/api/v1/metadata?only=models%2Cforms%2Croles%2Csites");
     expect(readFileSync(path.join(root, "cms/models/post.yaml"), "utf8")).toBe("key: post\n");

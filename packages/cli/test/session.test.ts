@@ -146,7 +146,7 @@ describe("a stored session", () => {
   });
 
   it("admin routes refuse to run on a key alone", async () => {
-    const io = testIo({ env: env({ PLENARY_API_KEY: "pln_prv_k" }) });
+    const io = testIo({ env: env({ PLENARY_CLI_API_KEY: "pln_prv_k" }) });
     expect(await run(["roles", "list"], io)).toBe(2);
     expect(io.err()).toContain("needs a user session");
   });
@@ -167,7 +167,7 @@ describe("a stored session", () => {
       { status: 200, body: { status: "success", access_token: "acc-2", refresh_token: "ref-new" } },
       { status: 200, body: meUser },
     ]);
-    const io = { ...withSession({ PLENARY_API_KEY: "pln_prv_k" }), fetch };
+    const io = { ...withSession({ PLENARY_CLI_API_KEY: "pln_prv_k" }), fetch };
     expect(await run(["whoami"], io)).toBe(0);
     expect(io.out()).toContain('API key   private "Deploy" (1 grants), used for content commands');
     expect(io.out()).toContain("Session   jane (Admin), used for admin commands\n");

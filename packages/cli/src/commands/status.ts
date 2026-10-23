@@ -81,7 +81,7 @@ export function registerStatus(program: Command, io: Io): void {
       } else if (undescribed) {
         lines.push("Credential API key accepted (this server predates API-key support on /auth/me and cannot describe the key)");
       } else {
-        lines.push("Credential none (set PLENARY_API_KEY, pass --api-key, or run `plenary login`)");
+        lines.push("Credential none (set PLENARY_CLI_API_KEY, pass --api-key, or run `plenary login`)");
       }
       if (ctx.configPath) lines.push(`Config     ${ctx.configPath}`);
       io.stdout.write(lines.join("\n") + "\n");

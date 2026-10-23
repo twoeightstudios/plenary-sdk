@@ -47,7 +47,7 @@ describe("readDotEnv", () => {
       [
         "# comment",
         "PLENARY_BASE_URL=https://cms.example.com",
-        'export PLENARY_API_KEY="pln_prv_x"',
+        'export PLENARY_CLI_API_KEY="pln_prv_x"',
         "PLENARY_LOCALE='en-us'",
         "OTHER=ignored",
         "",
@@ -55,7 +55,7 @@ describe("readDotEnv", () => {
     );
     expect(readDotEnv(file)).toEqual({
       PLENARY_BASE_URL: "https://cms.example.com",
-      PLENARY_API_KEY: "pln_prv_x",
+      PLENARY_CLI_API_KEY: "pln_prv_x",
       PLENARY_LOCALE: "en-us",
     });
   });
@@ -71,11 +71,11 @@ describe("resolveContext precedence", () => {
       path.join(root, "plenary.json"),
       JSON.stringify({ baseUrl: "https://file/", siteKey: "file-site", locale: "file-loc", metadataDir: "meta" }),
     );
-    writeFileSync(path.join(root, ".env"), "PLENARY_SITE_KEY=dotenv-site\nPLENARY_API_KEY=dotenv-key\n");
+    writeFileSync(path.join(root, ".env"), "PLENARY_SITE_KEY=dotenv-site\nPLENARY_CLI_API_KEY=dotenv-key\n");
     const nested = path.join(root, "sub");
     mkdirSync(nested);
 
-    const io = testIo({ cwd: nested, env: { PLENARY_LOCALE: "env-loc", PLENARY_API_KEY: "env-key" } });
+    const io = testIo({ cwd: nested, env: { PLENARY_LOCALE: "env-loc", PLENARY_CLI_API_KEY: "env-key" } });
     const ctx = resolveContext({ baseUrl: "https://flag" }, io);
     expect(ctx.baseUrl).toBe("https://flag");
     expect(ctx.siteKey).toBe("dotenv-site");
@@ -95,6 +95,12 @@ describe("resolveContext precedence", () => {
     expect(ctx.metadataDir).toBe("plenary");
     expect(ctx.projectRoot).toBe(root);
     expect(ctx.json).toBe(false);
+  });
+
+  it("ignores PLENARY_API_KEY, which belongs to the site", () => {
+    writeFileSync(path.join(root, ".env"), "PLENARY_API_KEY=pln_pub_site\n");
+    const ctx = resolveContext({}, testIo({ cwd: root, env: { PLENARY_API_KEY: "pln_pub_site" } }));
+    expect(ctx.apiKey).toBeUndefined();
   });
 
   it("refuses an explicit --config that does not exist", () => {

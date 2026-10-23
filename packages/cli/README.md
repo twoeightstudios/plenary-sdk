@@ -7,7 +7,7 @@ and call any endpoint.
 ```sh
 npm install --save-dev @plenary/cli
 npx plenary init                     # writes plenary.json (no secrets)
-export PLENARY_API_KEY=pln_prv_…
+export PLENARY_CLI_API_KEY=pln_prv_…
 npx plenary status
 ```
 

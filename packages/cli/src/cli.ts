@@ -27,7 +27,7 @@ export function createProgram(io: Io): Command {
     .description("Command-line client for the Plenary API")
     .version(version(), "-v, --version")
     .option("--base-url <url>", "instance URL (PLENARY_BASE_URL)")
-    .option("--api-key <key>", "API key (PLENARY_API_KEY)")
+    .option("--api-key <key>", "API key (PLENARY_CLI_API_KEY)")
     .option("--site <key>", "site key (PLENARY_SITE_KEY)")
     .option("--locale <code>", "locale (PLENARY_LOCALE)")
     .option("--config <path>", "plenary.json to use (default: nearest, searching upward)")

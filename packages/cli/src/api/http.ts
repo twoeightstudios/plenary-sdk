@@ -22,7 +22,7 @@ export async function credentialHeaders(ctx: Context, mode: AuthMode): Promise<R
   const token = await sessionAccessToken(ctx);
   if (token) return { Authorization: `Bearer ${token}` };
   if (mode === "required") {
-    throw usageError("no credential: pass --api-key, set PLENARY_API_KEY, or run `plenary login`");
+    throw usageError("no credential: pass --api-key, set PLENARY_CLI_API_KEY, or run `plenary login`");
   }
   return {};
 }
