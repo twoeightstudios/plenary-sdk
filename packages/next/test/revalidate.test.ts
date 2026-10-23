@@ -117,4 +117,12 @@ describe("createRevalidateHandler", () => {
     expect(res.status).toBe(401);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
+
+  it("answers 500 and revalidates nothing when no secret is configured", async () => {
+    const handler = createRevalidateHandler({ secret: process.env.PLENARY_UNSET_SECRET! });
+    const res = await handler(deliver(entryEvent(), ""));
+    expect(res.status).toBe(500);
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
 });

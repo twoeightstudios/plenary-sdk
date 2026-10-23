@@ -108,12 +108,14 @@ export class PlenaryWebhookError extends Error {
   }
 }
 
-/** Constant-time comparison of a provided secret against the expected one. */
+/** Constant-time comparison of a provided secret against the expected one.
+ * An empty or missing `secret` never matches, so an unset environment
+ * variable can't turn into "accept an empty header". */
 export function verifyWebhookSecret(
   provided: string | null | undefined,
   secret: string,
 ): boolean {
-  if (typeof provided !== "string") return false;
+  if (typeof provided !== "string" || !secret) return false;
   const enc = new TextEncoder();
   const a = enc.encode(provided);
   const b = enc.encode(secret);
@@ -162,6 +164,9 @@ export async function parseWebhookRequest(
 ): Promise<WebhookPayload> {
   if (request.method !== "POST") {
     throw new PlenaryWebhookError(405, "Method not allowed");
+  }
+  if (!options.secret) {
+    throw new PlenaryWebhookError(500, "Webhook secret is not configured");
   }
   const header = options.secretHeader ?? "x-plenary-secret";
   const query = options.secretQuery ?? "secret";

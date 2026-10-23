@@ -52,6 +52,17 @@ describe("parseWebhookRequest", () => {
     ).rejects.toMatchObject({ status: 401 });
   });
 
+  it("rejects with 500 when no secret is configured, even if the request sends an empty one", async () => {
+    await expect(
+      parseWebhookRequest(request({ headers: { "x-plenary-secret": "" } }), { secret: "" }),
+    ).rejects.toMatchObject({ status: 500 });
+    await expect(
+      parseWebhookRequest(request({ headers: { "x-plenary-secret": "" } }), {
+        secret: undefined as unknown as string,
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+  });
+
   it("rejects a non-POST with 405", async () => {
     const req = new Request("https://site.example.com/api/revalidate", { method: "GET" });
     await expect(parseWebhookRequest(req, { secret: "s3cret" })).rejects.toMatchObject({ status: 405 });
@@ -103,5 +114,11 @@ describe("verifyWebhookSecret", () => {
     expect(verifyWebhookSecret("ab", "abc")).toBe(false);
     expect(verifyWebhookSecret(undefined, "abc")).toBe(false);
     expect(verifyWebhookSecret(null, "abc")).toBe(false);
+  });
+
+  it("never matches when no secret is configured", () => {
+    expect(verifyWebhookSecret("", "")).toBe(false);
+    expect(verifyWebhookSecret("anything", "")).toBe(false);
+    expect(verifyWebhookSecret("", undefined as unknown as string)).toBe(false);
   });
 });

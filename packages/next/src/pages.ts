@@ -30,6 +30,10 @@ export function createPagesRevalidateHandler(
       res.status(405).json({ message: "Method not allowed" });
       return;
     }
+    if (!options.secret) {
+      res.status(500).json({ message: "Webhook secret is not configured" });
+      return;
+    }
     const fromHeader = req.headers[header];
     const fromQuery = req.query[query];
     const provided =

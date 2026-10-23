@@ -64,4 +64,12 @@ describe("createPagesRevalidateHandler", () => {
     await handler(fakeReq({ method: "GET" }), wrongMethod);
     expect(wrongMethod.statusCode).toBe(405);
   });
+
+  it("answers 500 and revalidates nothing when no secret is configured", async () => {
+    const handler = createPagesRevalidateHandler({ secret: "" });
+    const res = fakeRes();
+    await handler(fakeReq({ headers: { "x-plenary-secret": "" } }), res);
+    expect(res.statusCode).toBe(500);
+    expect(res.revalidate).not.toHaveBeenCalled();
+  });
 });
