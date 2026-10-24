@@ -16,15 +16,42 @@ interface DirOption {
   dryRun?: boolean;
   prune?: boolean;
   yes?: boolean;
+  allSites?: boolean;
 }
 
-function kindsOf(opts: DirOption): Kind[] {
+/**
+ * The site whose tree the command moves: the configured one (--site,
+ * PLENARY_SITE_KEY, plenary.json) unless --all-sites asks for the whole
+ * instance. A site's tree never holds roles, which are instance-wide.
+ */
+function siteOf(ctx: Context, opts: DirOption): string | undefined {
+  return opts.allSites ? undefined : ctx.siteKey;
+}
+
+function kindsOf(opts: DirOption, site?: string): Kind[] {
+  let kinds: Kind[];
   try {
-    return parseKinds(opts.only);
+    kinds = parseKinds(opts.only);
   } catch (err) {
     throw usageError(`--only: ${(err as Error).message}`);
   }
+  if (!site) return kinds;
+  if (opts.only && opts.only !== "all" && kinds.includes("roles")) {
+    throw usageError(`roles are instance-wide and not part of site ${site}'s tree; use --all-sites`);
+  }
+  return kinds.filter((k) => k !== "roles");
 }
+
+/**
+ * A server that predates per-site trees ignores site_key and answers for the
+ * whole instance, so the echo is what says the answer is the site's alone.
+ */
+function isSiteAnswer(data: { site_key?: string }, site: string | undefined): boolean {
+  return !site || data.site_key === site;
+}
+
+const UNSCOPED_SERVER = (site: string) =>
+  `this server predates per-site metadata: it answered for every site, not just ${site}`;
 
 /** `--dir` is relative to the cwd; the configured directory to the config file. */
 function treeRoot(ctx: Context, opts: DirOption): string {
@@ -68,12 +95,20 @@ async function metadataRequest<T>(
  * --prune is confirmed against that preview before anything is deleted.
  */
 async function runImport(ctx: Context, root: string, opts: DirOption, apply: boolean): Promise<void> {
-  const kinds = kindsOf(opts);
+  const site = siteOf(ctx, opts);
+  const kinds = kindsOf(opts, site);
   const files = readTreeOrFail(root, kinds);
   const prune = Boolean(opts.prune);
   const body = { files, apply: false, prune };
+  const query = site ? { site_key: site } : undefined;
   const wholeTree = prune || files.some((f) => !/^(models|forms)\//.test(f.path));
-  let res = await metadataRequest<ImportResult>(ctx, "POST", { body }, wholeTree);
+  let res = await metadataRequest<ImportResult>(ctx, "POST", { body, query }, wholeTree);
+  // Pruning against a server that ignored the site would delete every other
+  // site's models; refuse before anything is applied.
+  if (!isSiteAnswer(res.data, site)) {
+    if (prune) throw usageError(`${UNSCOPED_SERVER(site!)}; --prune would delete other sites' models (use --all-sites if that is meant)`);
+    ctx.io.stderr.write(`warning: ${UNSCOPED_SERVER(site!)}\n`);
+  }
   const deletes = res.data.changes.filter((c) => c.action === "delete");
 
   if (apply) {
@@ -81,13 +116,14 @@ async function runImport(ctx: Context, root: string, opts: DirOption, apply: boo
       if (!ctx.json) ctx.io.stdout.write(formatPlan(res.data, Boolean(opts.verbose)) + "\n");
       await confirm(ctx.io, `Delete ${deletes.length} ${deletes.length === 1 ? "entity" : "entities"} from the instance?`, Boolean(opts.yes));
     }
-    res = await metadataRequest<ImportResult>(ctx, "POST", { body: { ...body, apply: true } }, wholeTree);
+    res = await metadataRequest<ImportResult>(ctx, "POST", { body: { ...body, apply: true }, query }, wholeTree);
   }
   if (ctx.json) ctx.io.stdout.write(toJson(res.data) + "\n");
   else ctx.io.stdout.write(formatPlan(res.data, Boolean(opts.verbose)) + "\n");
 }
 
 const onlyOption = ["--only <kinds>", "comma list of models, forms, roles, sites (default: all)"] as const;
+const allSitesOption = ["--all-sites", "the whole instance, not just the configured site (roles need this)"] as const;
 
 export function registerMetadata(program: Command, io: Io): void {
   const metadata = program
@@ -98,7 +134,10 @@ export function registerMetadata(program: Command, io: Io): void {
       `
 The tree is models/, forms/, roles/ and sites/ under the metadata directory
 ("metadataDir" in plenary.json, default ./plenary), one <key>.yaml per
-entity. Models and forms need an API key or a session; roles and sites need
+entity. With a site configured (--site, PLENARY_SITE_KEY or "siteKey" in
+plenary.json) the tree is that site's alone: its models, forms and site file,
+never roles, and --prune deletes only within it. --all-sites moves the whole
+instance. Models and forms need an API key or a session; roles and sites need
 a user session (plenary login). See docs/CLI.md.`,
     );
 
@@ -107,17 +146,22 @@ a user session (plenary login). See docs/CLI.md.`,
     .description("Write every model, form, role and site the credential may read into the directory")
     .option("--dir <path>", "metadata directory (default: the configured one)")
     .option(...onlyOption)
+    .option(...allSitesOption)
     .action(async (opts: DirOption, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
       const root = treeRoot(ctx, opts);
-      const kinds = kindsOf(opts);
+      const site = siteOf(ctx, opts);
+      const kinds = kindsOf(opts, site);
       const wholeTree = kinds.some((k) => k === "roles" || k === "sites") && Boolean(opts.only);
-      const res = await metadataRequest<{ files: YamlFile[]; omitted?: string[] }>(
+      const res = await metadataRequest<{ files: YamlFile[]; omitted?: string[]; site_key?: string }>(
         ctx,
         "GET",
-        { query: { only: kinds.join(",") } },
+        { query: { only: kinds.join(","), ...(site ? { site_key: site } : {}) } },
         wholeTree,
       );
+      // Writing every site's models into one site's repository is never what
+      // a pull meant, and a later push --prune would then own them.
+      if (!isSiteAnswer(res.data, site)) throw usageError(`${UNSCOPED_SERVER(site!)}; pull with --all-sites for the whole instance`);
       const result = writeTree(root, res.data.files, kinds);
       const omitted = res.data.omitted ?? [];
       if (ctx.json) {
@@ -143,6 +187,7 @@ a user session (plenary login). See docs/CLI.md.`,
     .description("Preview what push would change, without writing anything")
     .option("--dir <path>", "metadata directory (default: the configured one)")
     .option(...onlyOption)
+    .option(...allSitesOption)
     .option("--prune", "include what push --prune would delete")
     .option("--verbose", "list unchanged entities too")
     .action(async (opts: DirOption, cmd: Command) => {
@@ -155,7 +200,8 @@ a user session (plenary login). See docs/CLI.md.`,
     .description("Apply the directory to the instance (creates and updates; deletes only with --prune)")
     .option("--dir <path>", "metadata directory (default: the configured one)")
     .option(...onlyOption)
-    .option("--prune", "also delete entities absent from the directory, within the kinds it holds")
+    .option(...allSitesOption)
+    .option("--prune", "also delete entities absent from the directory, within the kinds (and site) it holds")
     .option("-y, --yes", "do not ask before pruning")
     .option("--dry-run", "same as diff")
     .option("--verbose", "list unchanged entities too")

@@ -223,6 +223,58 @@ describe("plenary metadata", () => {
     expect(io.out()).toContain("wrote 1 file");
   });
 
+  it("with a site configured, moves that site's tree: site_key on every call, no roles", async () => {
+    seed({ "tree/models/post.yaml": "key: post\n", "tree/roles/r.yaml": "key: r\n" });
+    const plan = { applied: false, site_key: "two", changes: [{ key: "old", kind: "collection", action: "delete" }] };
+    const { fetch, calls } = stubFetch([
+      { status: 200, body: { files: [{ path: "models/post.yaml", content: "key: post\n" }], omitted: [], site_key: "two" } },
+      { status: 200, body: plan },
+      { status: 200, body: { ...plan, applied: true } },
+    ]);
+    const io = testIo({ fetch, cwd: root, env: { ...env, PLENARY_SITE_KEY: "two" } });
+    expect(await run(["metadata", "pull", "--dir", "tree"], io)).toBe(0);
+    const pull = new URL(calls[0]?.url ?? "");
+    expect(pull.searchParams.get("site_key")).toBe("two");
+    expect(pull.searchParams.get("only")).toBe("models,forms,sites");
+    // roles/ is outside the site's tree: neither reported stale nor pushed.
+    expect(io.out()).not.toContain("roles/r.yaml");
+
+    expect(await run(["metadata", "push", "--dir", "tree", "--prune", "-y"], io)).toBe(0);
+    expect(calls.slice(1).map((c) => new URL(c.url).searchParams.get("site_key"))).toEqual(["two", "two"]);
+    const body = JSON.parse(String(calls[1]?.init.body)) as { files: { path: string }[] };
+    expect(body.files.map((f) => f.path)).toEqual(["models/post.yaml"]);
+
+    expect(await run(["metadata", "pull", "--dir", "tree", "--only", "roles"], io)).toBe(2);
+    expect(io.err()).toContain("use --all-sites");
+  });
+
+  it("--all-sites ignores the configured site", async () => {
+    const { fetch, calls } = stubFetch([{ status: 200, body: { files: [], omitted: [] } }]);
+    const io = testIo({ fetch, cwd: root, env: { ...env, PLENARY_SITE_KEY: "two" } });
+    expect(await run(["metadata", "pull", "--dir", "tree", "--all-sites"], io)).toBe(0);
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.searchParams.has("site_key")).toBe(false);
+    expect(url.searchParams.get("only")).toBe("models,forms,roles,sites");
+  });
+
+  it("refuses a pull or a prune when the server ignored the site; warns on a plain diff", async () => {
+    seed({ "tree/models/post.yaml": "key: post\n" });
+    const plan = { applied: false, changes: [{ key: "other", kind: "collection", action: "delete" }] };
+    const { fetch, calls } = stubFetch([
+      { status: 200, body: { files: [{ path: "models/other.yaml", content: "key: other\n" }] } },
+      { status: 200, body: plan },
+      { status: 200, body: plan },
+    ]);
+    const io = testIo({ fetch, cwd: root, env: { ...env, PLENARY_SITE_KEY: "two" } });
+    expect(await run(["metadata", "pull", "--dir", "tree"], io)).toBe(2);
+    expect(io.err()).toContain("predates per-site metadata");
+    expect(await run(["metadata", "push", "--dir", "tree", "--prune", "-y"], io)).toBe(2);
+    expect(io.err()).toContain("--prune would delete other sites' models");
+    expect(calls).toHaveLength(2);
+    expect(await run(["metadata", "diff", "--dir", "tree"], io)).toBe(0);
+    expect(io.err()).toContain("warning: this server predates per-site metadata");
+  });
+
   it("refuses an empty tree (exit 2) and reports a 422 with its path (exit 1)", async () => {
     seed({ "tree/models/bad.yaml": "key: [\n" });
     const { fetch } = stubFetch([{ status: 422, body: { error: { code: "metadata_invalid", vars: { message: "bad", path: "models/bad.yaml" } } } }]);

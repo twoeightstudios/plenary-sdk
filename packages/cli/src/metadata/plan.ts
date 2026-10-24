@@ -15,6 +15,8 @@ export interface ImportChange {
 export interface ImportResult {
   applied: boolean;
   changes: ImportChange[];
+  /** The site the plan was made for; absent on a whole-instance import. */
+  site_key?: string;
 }
 
 /**
