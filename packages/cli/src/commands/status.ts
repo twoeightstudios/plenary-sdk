@@ -21,7 +21,7 @@ interface MeGrant {
 }
 
 type Me =
-  | { principal: "api_key"; key_id: string; key_type: string; name: string; grants: MeGrant[]; sites: string[] }
+  | { principal: "api_key"; key_id: string; key_type: string; name: string; grants: MeGrant[]; site_key?: string }
   | { principal: "user"; user_id: string; role: string; role_name?: string; grants: MeGrant[] };
 
 export function registerStatus(program: Command, io: Io): void {
@@ -72,7 +72,7 @@ export function registerStatus(program: Command, io: Io): void {
       }
       if (me?.principal === "api_key") {
         lines.push(`Credential ${me.key_type} API key "${me.name}" (${me.grants.length} grant${me.grants.length === 1 ? "" : "s"}${
-          me.sites.length ? `, sites ${me.sites.join(", ")}` : ""
+          me.site_key ? `, site ${me.site_key}` : ", instance-wide"
         })`);
       } else if (me?.principal === "user") {
         lines.push(`Credential user session (stored login), role ${me.role_name ?? me.role}`);

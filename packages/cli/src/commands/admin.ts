@@ -168,7 +168,7 @@ export function registerAdmin(program: Command, io: Io): void {
     .option("-t, --type <private|public>", "key type", "private")
     .option("--description <text>")
     .option("-g, --grant <spec>", "private keys: key[,site=<key>][,model=<uuid>] (repeatable)", collect, [])
-    .option("--site <key>", "public keys: a site it may read (repeatable)", collect, [])
+    .option("--site <key>", "the site the key belongs to: a public key reads it, a private key's grants are held to it")
     .option("--expires <iso>", "expiry timestamp")
     .option("--origin <origin>", "an allowed browser origin (repeatable)", collect, [])
     .option("--rate-limit <n>", "requests per minute, 0 = unlimited", "0")
@@ -180,7 +180,7 @@ export function registerAdmin(program: Command, io: Io): void {
           type: string;
           description?: string;
           grant: string[];
-          site: string[];
+          site?: string;
           expires?: string;
           origin: string[];
           rateLimit: string;
@@ -197,7 +197,7 @@ export function registerAdmin(program: Command, io: Io): void {
           is_active: true,
           expires_at: flags.expires ?? null,
           grants: flags.grant.map(parseGrant),
-          sites: flags.site,
+          ...(flags.site ? { site_key: flags.site } : {}),
           allowed_origins: flags.origin,
           rate_limit_per_minute: Number(flags.rateLimit),
           include_drafts: Boolean(flags.includeDrafts),

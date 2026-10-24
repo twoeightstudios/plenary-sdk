@@ -202,7 +202,6 @@ describe("plenary api-keys create", () => {
       is_active: true,
       expires_at: null,
       grants: [{ key: "content:models:read" }, { key: "content:entries:read", site_key: "main" }],
-      sites: [],
       allowed_origins: ["https://x"],
       rate_limit_per_minute: 0,
       include_drafts: false,

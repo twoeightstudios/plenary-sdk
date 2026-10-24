@@ -61,7 +61,7 @@ describe("plenary status", () => {
     const io = testIo({ fetch, env: base });
     expect(await run(["status"], io)).toBe(0);
     expect(io.out()).toContain("Version    0.10.18 (on-prem)");
-    expect(io.out()).toContain('Credential private API key "Deploy" (1 grant)');
+    expect(io.out()).toContain('Credential private API key "Deploy" (1 grant, instance-wide)');
     expect((calls[0]?.init.headers as Record<string, string>)["X-API-KEY"]).toBeUndefined();
   });
 
