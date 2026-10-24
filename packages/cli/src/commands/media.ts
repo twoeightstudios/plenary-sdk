@@ -46,6 +46,7 @@ export function registerMedia(program: Command, io: Io): void {
         }
         const form = new FormData();
         form.append("upload_file", new Blob([new Uint8Array(bytes)]), path.basename(file));
+        if (ctx.siteKey) form.append("site_key", ctx.siteKey);
         if (flags.folder) form.append("folder_id", flags.folder);
         if (flags.private) form.append("visibility", "private");
         try {

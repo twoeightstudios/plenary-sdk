@@ -152,7 +152,7 @@ describe("plenary entries export / import", () => {
 });
 
 describe("plenary media", () => {
-  it("upload sends multipart with upload_file, folder and visibility", async () => {
+  it("upload sends multipart with upload_file, site, folder and visibility", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "plenary-cli-media-"));
     try {
       const file = path.join(dir, "pic.png");
@@ -163,6 +163,7 @@ describe("plenary media", () => {
       const form = calls[0]?.init.body as FormData;
       expect(form).toBeInstanceOf(FormData);
       expect((form.get("upload_file") as File).name).toBe("pic.png");
+      expect(form.get("site_key")).toBe("main");
       expect(form.get("folder_id")).toBe("f9");
       expect(form.get("visibility")).toBe("private");
       expect((calls[0]?.init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
