@@ -10,7 +10,7 @@ interface CatalogItem {
   name_singular: string;
   active: boolean;
   fields_count: number;
-  sites?: string[];
+  site_key?: string;
 }
 
 interface CatalogField {
@@ -30,6 +30,14 @@ interface CatalogDetail extends CatalogItem {
   entry_count?: number;
 }
 
+/**
+ * A model key is unique within its site only, so the configured site, when
+ * there is one, narrows a list and says which model a key names.
+ */
+function siteQuery(siteKey: string | undefined) {
+  return siteKey ? { query: { site_key: siteKey } } : undefined;
+}
+
 /** `models` and `forms` are the same surface at two paths. */
 export function registerCatalog(program: Command, io: Io, name: "models" | "forms"): Command {
   const group = program.command(name).description(name === "models" ? "Content models and objects" : "Forms");
@@ -39,7 +47,7 @@ export function registerCatalog(program: Command, io: Io, name: "models" | "form
     .description(`List ${name}`)
     .action(async (_opts: unknown, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
-      const res = await request<CatalogItem[]>(ctx, "GET", name);
+      const res = await request<CatalogItem[]>(ctx, "GET", name, siteQuery(ctx.siteKey));
       if (ctx.json) {
         io.stdout.write(toJson(res.data) + "\n");
         return;
@@ -61,7 +69,7 @@ export function registerCatalog(program: Command, io: Io, name: "models" | "form
     .option("--yaml", "print the YAML file the metadata commands use")
     .action(async (key: string, opts: { yaml?: boolean }, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
-      const res = await request<CatalogDetail>(ctx, "GET", `${name}/${encodeURIComponent(key)}`);
+      const res = await request<CatalogDetail>(ctx, "GET", `${name}/${encodeURIComponent(key)}`, siteQuery(ctx.siteKey));
       const m = res.data;
       if (opts.yaml) {
         const yaml = await request<string>(ctx, "GET", `${name}/${m.id}/yaml`);
@@ -77,7 +85,7 @@ export function registerCatalog(program: Command, io: Io, name: "models" | "form
         ["Kind", m.kind],
         ["Name", `${m.name_singular} / ${m.name_plural}`],
         ["Id", m.id],
-        ["Sites", (m.sites ?? []).join(", ") || "-"],
+        ["Site", m.site_key || "-"],
         ["Active", m.active ? "yes" : "no"],
       ];
       if (m.description) head.push(["Description", m.description]);
