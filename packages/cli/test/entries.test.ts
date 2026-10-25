@@ -52,6 +52,13 @@ describe("plenary entries list / get", () => {
     expect(io.out()).toContain("1 of 7");
   });
 
+  it("prints a blank cell for a column --include left out", async () => {
+    const { fetch } = stubFetch([{ status: 200, body: [{ id: "e1", slug: "hello" }] }]);
+    const io = testIo({ fetch, env });
+    expect(await run(["entries", "list", "post", "--include", "slug"], io)).toBe(0);
+    expect(io.out()).toMatch(/^e1 +hello$/m);
+  });
+
   it("resolves the locale from the site when none is configured", async () => {
     const { fetch, calls } = stubFetch([
       { status: 200, body: [{ key: "main", default_locale: "fr-ca" }] },

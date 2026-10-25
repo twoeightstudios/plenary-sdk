@@ -57,8 +57,10 @@ interface EntryBody {
   note?: string;
 }
 
-function entryRow(e: Entry): string[] {
-  return [e.id, e.status, e.slug ?? "", e.title ?? "", e.updated_at];
+// --include narrows the response to the fields it names, so any column may be
+// missing from a row and prints blank.
+function entryRow(e: Partial<Entry>): string[] {
+  return [e.id ?? "", e.status ?? "", e.slug ?? "", e.title ?? "", e.updated_at ?? ""];
 }
 
 const ENTRY_HEADER = ["ID", "STATUS", "SLUG", "TITLE", "UPDATED"];
