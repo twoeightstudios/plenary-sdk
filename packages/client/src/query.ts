@@ -21,6 +21,7 @@ const OPERATORS = new Set([
   "$like",
   "$ilike",
   "$is_null",
+  "$under",
 ]);
 
 /** A value is a condition when it's a plain object whose keys are all operators. */

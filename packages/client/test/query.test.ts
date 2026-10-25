@@ -41,6 +41,12 @@ describe("buildReadParams", () => {
 });
 
 describe("buildListParams — where", () => {
+  it("sends $under inside a condition object as an operator", () => {
+    const p = buildListParams(base, { where: { path: { $under: "/blog" } } });
+    expect(p.get("where:path.$under")).toBe("/blog");
+    expect(p.has("where:path")).toBe(false);
+  });
+
   it("treats a bare value as $eq (server assumes it)", () => {
     const p = buildListParams(base, { where: { "data.status": "featured" } });
     expect(p.get("where:data.status")).toBe("featured");

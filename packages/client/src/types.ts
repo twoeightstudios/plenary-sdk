@@ -57,6 +57,8 @@ export interface WhereCondition {
   $ilike?: string;
   /** Whether the value is null. */
   $is_null?: boolean;
+  /** `path` only: the folder and everything beneath it (`/blog` matches `/blog/campaigns`). */
+  $under?: string;
 }
 
 /**
