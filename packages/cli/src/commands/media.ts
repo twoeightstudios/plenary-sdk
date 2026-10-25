@@ -18,6 +18,37 @@ interface MediaItem {
   created_at: string;
 }
 
+// The server sniffs the bytes itself; the declared part type is a hint for it
+// and for anything in between, so a file goes out as what its extension says.
+const MIME_BY_EXT: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
+  ".bmp": "image/bmp",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".ogv": "video/ogg",
+  ".mov": "video/quicktime",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".flac": "audio/flac",
+  ".pdf": "application/pdf",
+  ".zip": "application/zip",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+};
+
+export function mimeForFile(file: string): string {
+  return MIME_BY_EXT[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+}
+
 function size(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -45,7 +76,7 @@ export function registerMedia(program: Command, io: Io): void {
           throw usageError(`cannot read ${file}: ${(err as Error).message}`);
         }
         const form = new FormData();
-        form.append("upload_file", new Blob([new Uint8Array(bytes)]), path.basename(file));
+        form.append("upload_file", new Blob([new Uint8Array(bytes)], { type: mimeForFile(file) }), path.basename(file));
         if (ctx.siteKey) form.append("site_key", ctx.siteKey);
         if (flags.folder) form.append("folder_id", flags.folder);
         if (flags.private) form.append("visibility", "private");
