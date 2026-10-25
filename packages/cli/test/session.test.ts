@@ -177,10 +177,10 @@ describe("a stored session", () => {
 describe("plenary api-keys create", () => {
   it("parses grant specs", () => {
     expect(parseGrant("content:entries:read")).toEqual({ key: "content:entries:read" });
-    expect(parseGrant("content:entries:read,site=main,model=m1")).toEqual({
+    expect(parseGrant("content:entries:read,site=main,model=post")).toEqual({
       key: "content:entries:read",
       site_key: "main",
-      content_model_id: "m1",
+      content_model_key: "post",
     });
     expect(() => parseGrant("x,bogus=1")).toThrow(/expected key/);
   });
@@ -208,5 +208,16 @@ describe("plenary api-keys create", () => {
     });
     expect(io.out()).toBe("pln_prv_secret\n");
     expect(io.err()).toContain("not shown again");
+  });
+
+  it("sends --site after the subcommand as the key's site", async () => {
+    const { fetch, calls } = stubFetch([
+      { status: 200, body: { status: "success", access_token: "acc-2", refresh_token: "ref-new" } },
+      { status: 201, body: { id: "k1", name: "Website", key: "pln_pub_secret" } },
+    ]);
+    const io = testIo({ env: env(), fetch });
+    saveSession(io, BASE, { refresh_token: "ref-old" });
+    expect(await run(["api-keys", "create", "-n", "Website", "-t", "public", "--site", "default"], io)).toBe(0);
+    expect(JSON.parse(String(calls[1]?.init.body)).site_key).toBe("default");
   });
 });
