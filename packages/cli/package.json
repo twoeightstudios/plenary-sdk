@@ -1,6 +1,6 @@
 {
   "name": "@plenary/cli",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Plenary command-line client: metadata sync, content automation, and a raw API escape hatch.",
   "type": "module",
   "bin": {
