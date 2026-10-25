@@ -163,6 +163,37 @@ describe("plenary entries export / import", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it("import --upsert updates the entry a slug names and creates the rest", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "plenary-cli-import-"));
+    try {
+      const file = path.join(dir, "in.ndjson");
+      writeFileSync(file, ['{"fields":{"title":"A"},"slug":"hello"}', '{"fields":{"title":"B"},"slug":"b"}', '{"fields":{}}'].join("\n"));
+      const { fetch, calls } = stubFetch([
+        { status: 200, body: entry },
+        { status: 200, body: { ...entry, data: { title: "A" } } },
+        { status: 404, body: { error: { code: "entry_not_found" } } },
+        { status: 201, body: { ...entry, id: "e2", slug: "b" } },
+      ]);
+      const io = testIo({ fetch, env });
+      expect(await run(["entries", "import", "post", file, "--upsert"], io)).toBe(1);
+      expect(calls.map((c) => `${c.init.method ?? "GET"} ${new URL(c.url).pathname}`)).toEqual([
+        "GET /api/v1/content/post/hello",
+        "PUT /api/v1/content/e1",
+        "GET /api/v1/content/post/b",
+        "POST /api/v1/content/post",
+      ]);
+      // The line's fields replace the entry's; the folder and schedule it doesn't state are kept.
+      expect(JSON.parse(String(calls[1]?.init.body))).toEqual({
+        fields: { title: "A" }, slug: "hello", locale: "en-us", folder_id: "f1", publish_at: null, unpublish_at: "2030-01-01T00:00:00Z",
+      });
+      expect(io.out()).toContain("ok    e1  hello  (updated)");
+      expect(io.out()).toContain("ok    e2  b\n");
+      expect(io.out()).toContain("fail  line 3: --upsert needs a slug on every line");
+      expect(io.err()).toContain("1 created, 1 updated, 1 failed");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("plenary media", () => {
@@ -182,6 +213,30 @@ describe("plenary media", () => {
       expect(form.get("visibility")).toBe("private");
       expect((calls[0]?.init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
       expect(io.out()).toBe("m1  pic.png\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("upload --skip-existing skips a file already in the folder and uploads the rest", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "plenary-cli-media-"));
+    try {
+      const a = path.join(dir, "a(1).png");
+      const b = path.join(dir, "b.png");
+      writeFileSync(a, Buffer.from([1]));
+      writeFileSync(b, Buffer.from([2]));
+      const { fetch, calls } = stubFetch([
+        // Same name in another folder, and the match in this one.
+        { status: 200, body: [{ media_id: "m0", file_name: "a(1).png", folder_id: null }, { media_id: "m1", file_name: "a(1).png", folder_id: "f9" }] },
+        { status: 200, body: [{ media_id: "m5", file_name: "b.png", folder_id: null }] },
+        { status: 201, body: { media_id: "m2", file_name: "b.png" } },
+      ]);
+      const io = testIo({ fetch, env });
+      expect(await run(["media", "upload", a, b, "--folder", "f9", "--skip-existing"], io)).toBe(0);
+      expect(query(calls[0]?.url).get("search")).toBe("^a\\(1\\)\\.png$");
+      expect(query(calls[0]?.url).get("site_key")).toBe("main");
+      expect(calls[2]?.init.method).toBe("POST");
+      expect(io.out()).toBe("m1  a(1).png  (exists)\nm2  b.png\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import type { Entry, ListOptions, PlenaryClient } from "@plenary/client";
+import { PlenaryNotFoundError, type Entry, type ListOptions, type PlenaryClient } from "@plenary/client";
 import { resolveContext, type Context, type GlobalOptions, type Io } from "../config.js";
 import { request } from "../api/http.js";
 import { CliError, usageError } from "../errors.js";
@@ -207,18 +207,26 @@ export function registerEntries(program: Command, io: Io): void {
     .description("Create one entry per NDJSON line (exported entries or {fields, slug, …} bodies)")
     .argument("<model>")
     .argument("<file>", "a file, or - for stdin")
-    .option("--publish", "publish each entry after creating it")
+    .option("--publish", "publish each entry after writing it")
+    .option("--upsert", "update the entry with the line's slug when it exists, instead of failing")
     .addHelpText(
       "after",
       `
 Every line is tried; a line that fails is reported with its number and the
-run continues, exiting 1 at the end if any failed.`,
+run continues, exiting 1 at the end if any failed.
+
+With --upsert a line is matched by its slug (unique per site, model and
+locale), so a seed file can be imported again. A match has its fields
+replaced by the line's; the slug, folder and schedule it doesn't state are
+kept. A line without a slug fails.`,
     )
-    .action(async (model: string, file: string, flags: { publish?: boolean }, cmd: Command) => {
+    .action(async (model: string, file: string, flags: { publish?: boolean; upsert?: boolean }, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
       const siteKey = requireSiteKey(ctx);
+      const client = flags.upsert ? await contentClient(ctx) : undefined;
       const text = await readText(file === "-" ? "-" : `@${file}`, io.stdin);
       let failed = 0;
+      let updated = 0;
       let n = 0;
       for (const raw of text.split("\n")) {
         const line = raw.trim();
@@ -226,21 +234,36 @@ run continues, exiting 1 at the end if any failed.`,
         n++;
         try {
           const body = importBody(JSON.parse(line) as Record<string, unknown>, ctx);
-          let entry = (
-            await request<Entry>(ctx, "POST", `content/${encodeURIComponent(model)}`, {
-              query: { site_key: siteKey },
-              body,
-            })
-          ).data;
+          const current = client && (await findBySlug(client, model, body));
+          let entry = current
+            ? (
+                await request<Entry>(ctx, "PUT", `content/${encodeURIComponent(current.id)}`, {
+                  body: {
+                    slug: current.slug ?? undefined,
+                    locale: current.locale ?? undefined,
+                    folder_id: current.folder_id,
+                    publish_at: current.publish_at,
+                    unpublish_at: current.unpublish_at,
+                    ...body,
+                  },
+                })
+              ).data
+            : (
+                await request<Entry>(ctx, "POST", `content/${encodeURIComponent(model)}`, {
+                  query: { site_key: siteKey },
+                  body,
+                })
+              ).data;
+          if (current) updated++;
           if (flags.publish) entry = await publish(ctx, entry.id, "publish");
-          io.stdout.write(`ok    ${entry.id}${entry.slug ? `  ${entry.slug}` : ""}\n`);
+          io.stdout.write(`ok    ${entry.id}${entry.slug ? `  ${entry.slug}` : ""}${current ? "  (updated)" : ""}\n`);
         } catch (err) {
           failed++;
           const why = err instanceof Error ? (err as { code?: string }).code ?? err.message : String(err);
           io.stdout.write(`fail  line ${n}: ${why}\n`);
         }
       }
-      io.stderr.write(`${n - failed} created, ${failed} failed\n`);
+      io.stderr.write(`${n - failed - updated} created, ${updated ? `${updated} updated, ` : ""}${failed} failed\n`);
       if (failed) throw new CliError("", 1);
     });
 }
@@ -265,6 +288,17 @@ function importBody(line: Record<string, unknown>, ctx: Context): EntryBody {
   if (e.publish_at) body.publish_at = e.publish_at;
   if (e.unpublish_at) body.unpublish_at = e.unpublish_at;
   return body;
+}
+
+/** The entry an upserted line names by slug, or undefined when there is none yet. */
+async function findBySlug(client: PlenaryClient, model: string, body: EntryBody): Promise<Entry | undefined> {
+  if (!body.slug) throw usageError("--upsert needs a slug on every line");
+  try {
+    return await client.getEntry(model, body.slug, body.locale ? { locale: body.locale } : {});
+  } catch (err) {
+    if (err instanceof PlenaryNotFoundError) return undefined;
+    throw err;
+  }
 }
 
 function report(ctx: Context, entry: Entry, verb: string): void {

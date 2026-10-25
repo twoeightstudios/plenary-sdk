@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
-import { resolveContext, type GlobalOptions, type Io } from "../config.js";
+import { resolveContext, type Context, type GlobalOptions, type Io } from "../config.js";
 import { request } from "../api/http.js";
 import { CliError, usageError } from "../errors.js";
 import { formatTable, toJson } from "../output.js";
@@ -12,6 +12,7 @@ interface MediaItem {
   mime_type: string;
   file_name: string;
   file_size: number;
+  folder_id: string | null;
   path: string;
   visibility: string;
   original_url: string;
@@ -55,6 +56,17 @@ function size(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** The asset already uploaded under this file name to this folder (the root without one), if any. */
+async function findExisting(ctx: Context, name: string, folder: string | undefined): Promise<MediaItem | undefined> {
+  // search is a case-insensitive regex over file name and caption, so it is
+  // anchored and escaped here and the exact match picked out below.
+  const pattern = `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
+  const res = await request<MediaItem[]>(ctx, "GET", "media", {
+    query: { search: pattern, site_key: ctx.siteKey, limit: "100" },
+  });
+  return res.data.find((m) => m.file_name === name && (m.folder_id ?? undefined) === folder);
+}
+
 export function registerMedia(program: Command, io: Io): void {
   const media = program.command("media").description("Media library");
 
@@ -64,7 +76,8 @@ export function registerMedia(program: Command, io: Io): void {
     .argument("<files...>")
     .option("--folder <id>", "media folder id")
     .option("--private", "store as a private asset")
-    .action(async (files: string[], flags: { folder?: string; private?: boolean }, cmd: Command) => {
+    .option("--skip-existing", "skip a file whose name is already in the folder")
+    .action(async (files: string[], flags: { folder?: string; private?: boolean; skipExisting?: boolean }, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
       const uploaded: MediaItem[] = [];
       let failed = 0;
@@ -74,6 +87,14 @@ export function registerMedia(program: Command, io: Io): void {
           bytes = readFileSync(file);
         } catch (err) {
           throw usageError(`cannot read ${file}: ${(err as Error).message}`);
+        }
+        if (flags.skipExisting) {
+          const existing = await findExisting(ctx, path.basename(file), flags.folder);
+          if (existing) {
+            uploaded.push(existing);
+            if (!ctx.json) io.stdout.write(`${existing.media_id}  ${existing.file_name}  (exists)\n`);
+            continue;
+          }
         }
         const form = new FormData();
         form.append("upload_file", new Blob([new Uint8Array(bytes)], { type: mimeForFile(file) }), path.basename(file));
