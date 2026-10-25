@@ -97,6 +97,17 @@ describe("createRevalidateHandler", () => {
     expect(revalidateTag).toHaveBeenCalledWith("plenary:entry:hello-world");
   });
 
+  it("revalidates single-entry reads of the model only when a slug or folder changes", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET, tags: true });
+    await handler(deliver(entryEvent()));
+    expect(revalidateTag).not.toHaveBeenCalledWith("plenary:model-entries:blog-post");
+
+    // The page at the old URL was cached under the old slug, which the payload no longer names.
+    await handler(deliver(entryEvent({ event: "entry.updated", changed: ["slug"] })));
+    await handler(deliver(entryEvent({ event: "entry.updated", changed: ["path", "folder_id"] })));
+    expect(vi.mocked(revalidateTag).mock.calls.filter(([t]) => t === "plenary:model-entries:blog-post")).toHaveLength(2);
+  });
+
   it("dry-runs webhook.test without touching the cache", async () => {
     const handler = createRevalidateHandler({ secret: SECRET });
     const res = await handler(deliver(entryEvent({ event: "webhook.test" })));

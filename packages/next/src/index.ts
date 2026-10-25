@@ -12,4 +12,4 @@ export {
   type RevalidatePaths,
   type RevalidationPlan,
 } from "./resolve.js";
-export { createTaggedFetch, modelTag, entryTag } from "./tags.js";
+export { createTaggedFetch, modelTag, modelEntriesTag, entryTag } from "./tags.js";

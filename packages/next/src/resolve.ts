@@ -12,7 +12,7 @@ import {
   type ParseWebhookOptions,
   type WebhookPayload,
 } from "@plenary/client";
-import { entryTag, modelTag } from "./tags.js";
+import { entryTag, modelEntriesTag, modelTag } from "./tags.js";
 
 /** Paths for one model: a fixed path, a list, or a function of the payload.
  * A function may return `null`/`undefined` to revalidate nothing. */
@@ -84,7 +84,10 @@ export function planRevalidation(
 
   const tags: string[] = [];
   if (options.tags) {
-    if (modelKey) tags.push(modelTag(modelKey));
+    if (modelKey) {
+      tags.push(modelTag(modelKey));
+      if (payload.changed.some((p) => p === "slug" || p === "path")) tags.push(modelEntriesTag(modelKey));
+    }
     tags.push(entryTag(payload.entry.id));
     if (payload.entry.slug) tags.push(entryTag(payload.entry.slug));
   }
