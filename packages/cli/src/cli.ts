@@ -7,6 +7,7 @@ import { registerApi } from "./commands/api.js";
 import { registerAuth } from "./commands/auth.js";
 import { registerCatalog } from "./commands/catalog.js";
 import { registerEntries } from "./commands/entries.js";
+import { registerContentFolders } from "./commands/folders.js";
 import { registerFormEntries } from "./commands/formentries.js";
 import { registerMedia } from "./commands/media.js";
 import { registerMetadata } from "./commands/metadata.js";
@@ -47,6 +48,7 @@ export function createProgram(io: Io): Command {
   registerCatalog(program, io, "models");
   registerFormEntries(registerCatalog(program, io, "forms"), io);
   registerEntries(program, io);
+  registerContentFolders(program, io);
   registerMedia(program, io);
   registerAdmin(program, io);
   registerApi(program, io);

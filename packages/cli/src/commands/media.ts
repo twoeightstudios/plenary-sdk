@@ -5,6 +5,7 @@ import { resolveContext, type Context, type GlobalOptions, type Io } from "../co
 import { request } from "../api/http.js";
 import { CliError, usageError } from "../errors.js";
 import { formatTable, toJson } from "../output.js";
+import { folderIdAt, mediaFolders, registerMediaFolders } from "./folders.js";
 
 interface MediaItem {
   media_id: string;
@@ -67,6 +68,13 @@ async function findExisting(ctx: Context, name: string, folder: string | undefin
   return res.data.find((m) => m.file_name === name && (m.folder_id ?? undefined) === folder);
 }
 
+interface UploadFlags {
+  folder?: string;
+  folderPath?: string;
+  private?: boolean;
+  skipExisting?: boolean;
+}
+
 export function registerMedia(program: Command, io: Io): void {
   const media = program.command("media").description("Media library");
 
@@ -75,10 +83,15 @@ export function registerMedia(program: Command, io: Io): void {
     .description("Upload one or more files")
     .argument("<files...>")
     .option("--folder <id>", "media folder id")
+    .option("--folder-path <path>", "media folder path, such as /brand/logos (instead of --folder)")
     .option("--private", "store as a private asset")
     .option("--skip-existing", "skip a file whose name is already in the folder")
-    .action(async (files: string[], flags: { folder?: string; private?: boolean; skipExisting?: boolean }, cmd: Command) => {
+    .action(async (files: string[], flags: UploadFlags, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      if (flags.folderPath !== undefined) {
+        if (flags.folder !== undefined) throw usageError("pass --folder or --folder-path, not both");
+        flags.folder = (await folderIdAt(ctx, mediaFolders(ctx), flags.folderPath)) ?? undefined;
+      }
       const uploaded: MediaItem[] = [];
       let failed = 0;
       for (const file of files) {
@@ -145,4 +158,6 @@ export function registerMedia(program: Command, io: Io): void {
       const res = await request(ctx, "GET", `media/${encodeURIComponent(id)}`);
       io.stdout.write(toJson(res.data) + "\n");
     });
+
+  registerMediaFolders(media, io);
 }

@@ -7,6 +7,7 @@ import { confirm, readObject, readText } from "../input.js";
 import { formatTable, toJson } from "../output.js";
 import { contentClient, requireSiteKey } from "../entries/client.js";
 import { toListOptions, toReadOptions, type ListFlags } from "../entries/query.js";
+import { contentFolders, folderIdAt } from "./folders.js";
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
@@ -31,6 +32,7 @@ interface WriteFlags {
   data?: string;
   slug?: string;
   folder?: string;
+  folderPath?: string;
   note?: string;
   publishAt?: string;
   unpublishAt?: string;
@@ -41,6 +43,7 @@ function withWriteFlags(cmd: Command): Command {
     .option("-d, --data <json>", "the field values as a JSON object (inline, @file, or -)")
     .option("--slug <slug>")
     .option("--folder <id>", "content folder id")
+    .option("--folder-path <path>", "content folder path, such as /company (instead of --folder; / is the root)")
     .option("--note <text>", "revision note (required by models with Require Change Notes)")
     .option("--publish-at <iso>", "schedule a publish")
     .option("--unpublish-at <iso>", "schedule an unpublish");
@@ -129,6 +132,7 @@ export function registerEntries(program: Command, io: Io): void {
       const body: EntryBody = { fields: await readObject(flags.data, io.stdin) };
       if (ctx.locale) body.locale = ctx.locale;
       applyWriteFlags(body, flags);
+      await applyFolderPath(ctx, model, body, flags);
       let entry = (
         await request<Entry>(ctx, "POST", `content/${encodeURIComponent(model)}`, { query: { site_key: siteKey }, body })
       ).data;
@@ -163,6 +167,7 @@ export function registerEntries(program: Command, io: Io): void {
       unpublish_at: current.unpublish_at,
     };
     applyWriteFlags(body, flags);
+    await applyFolderPath(ctx, model, body, flags);
     const entry = (await request<Entry>(ctx, "PUT", `content/${encodeURIComponent(current.id)}`, { body })).data;
     report(ctx, entry, "updated");
   });
@@ -274,6 +279,13 @@ function applyWriteFlags(body: EntryBody, flags: WriteFlags): void {
   if (flags.publishAt !== undefined) body.publish_at = flags.publishAt;
   if (flags.unpublishAt !== undefined) body.unpublish_at = flags.unpublishAt;
   if (flags.note !== undefined) body.note = flags.note;
+}
+
+/** --folder-path resolved against the model's folders; "/" moves the entry to the root. */
+async function applyFolderPath(ctx: Context, model: string, body: EntryBody, flags: WriteFlags): Promise<void> {
+  if (flags.folderPath === undefined) return;
+  if (flags.folder !== undefined) throw usageError("pass --folder or --folder-path, not both");
+  body.folder_id = await folderIdAt(ctx, contentFolders(ctx, model), flags.folderPath);
 }
 
 /** An exported entry (`data`) or a bare write body (`fields`) → the write body. */
