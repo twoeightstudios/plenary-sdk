@@ -21,11 +21,42 @@ import type { RenderContext } from "./types.js";
 
 const MEDIA_PROP_TYPES = new Set(["image", "file"]);
 
-/** Prop keys of a registration whose values are media pointers. */
-function mediaPropKeys(reg: ComponentRegistration): string[] {
-  return (reg.props ?? [])
-    .filter((p) => MEDIA_PROP_TYPES.has(p.type))
-    .map((p) => p.key);
+/**
+ * Props with every media value — a media-typed prop, or a media-typed sub-field
+ * of a `list` prop's items (one level, as a list of groups goes) — replaced by
+ * `fn`'s result. Returns the props unchanged when there is nothing to replace.
+ */
+function mapMediaProps(
+  reg: ComponentRegistration,
+  props: Record<string, unknown>,
+  fn: (val: MediaValue) => unknown,
+): Record<string, unknown> {
+  let out = props;
+  const set = (key: string, value: unknown) => {
+    if (out === props) out = { ...props };
+    out[key] = value;
+  };
+  for (const def of reg.props ?? []) {
+    const val = props[def.key];
+    if (MEDIA_PROP_TYPES.has(def.type)) {
+      if (val) set(def.key, fn(val as MediaValue));
+      continue;
+    }
+    const mediaFields = (def.fields ?? []).filter((f) => MEDIA_PROP_TYPES.has(f.type));
+    if (def.type !== "list" || mediaFields.length === 0 || !Array.isArray(val)) continue;
+    set(
+      def.key,
+      val.map((item) => {
+        if (!item || typeof item !== "object") return item;
+        const next: Record<string, unknown> = { ...item };
+        for (const f of mediaFields) {
+          if (next[f.key]) next[f.key] = fn(next[f.key] as MediaValue);
+        }
+        return next;
+      }),
+    );
+  }
+  return out;
 }
 
 function walkNodes(
@@ -62,10 +93,10 @@ async function resolveMediaDetails(
   walkNodes(document.root, (node) => {
     const reg = registry.get(node.component)?.registration;
     if (!reg) return;
-    for (const key of mediaPropKeys(reg)) {
-      const val = node.props[key] as MediaValue | undefined;
-      if (val && val.media_id && !val.url) ids.add(val.media_id);
-    }
+    mapMediaProps(reg, node.props, (val) => {
+      if (val.media_id && !val.url) ids.add(val.media_id);
+      return val;
+    });
   });
 
   await Promise.all(
@@ -88,21 +119,17 @@ function effectiveProps(
   mediaDetails: Map<string, MediaDetail>,
   missingMedia: Set<string>,
 ): Record<string, unknown> {
-  const props: Record<string, unknown> = { ...node.props };
+  const props = mapMediaProps(reg, { ...node.props }, (val) =>
+    toResolvedMedia(
+      val,
+      val.media_id ? mediaDetails.get(val.media_id) : undefined,
+      val.media_id ? missingMedia.has(val.media_id) : false,
+    ),
+  );
   // Editor styles render through the compiled per-node stylesheet, never as
   // props: an inline base style would beat the sheet's media overrides, and
   // components no longer need to do anything for styling to work.
   for (const key of Object.values(STYLE_PROP_FOR_BREAKPOINT)) delete props[key];
-  for (const key of mediaPropKeys(reg)) {
-    const val = props[key] as MediaValue | undefined;
-    if (val) {
-      props[key] = toResolvedMedia(
-        val,
-        val.media_id ? mediaDetails.get(val.media_id) : undefined,
-        val.media_id ? missingMedia.has(val.media_id) : false,
-      );
-    }
-  }
   return props;
 }
 

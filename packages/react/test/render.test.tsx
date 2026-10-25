@@ -296,6 +296,45 @@ describe("renderDocument — media resolution", () => {
     expect(out).toContain('alt="Photo"');
   });
 
+  it("resolves media inside a list prop's items", async () => {
+    function Logos({ logos }: { logos?: { name: string; logo?: { url?: string } }[] }) {
+      return (
+        <ul>
+          {logos?.map((l) => (
+            <li key={l.name}>{l.logo?.url ? <img src={l.logo.url} alt={l.name} /> : l.name}</li>
+          ))}
+        </ul>
+      );
+    }
+    register(Logos, {
+      key: "logos",
+      label: "Logos",
+      props: [
+        {
+          key: "logos",
+          type: "list",
+          fields: [
+            { key: "name", type: "text" },
+            { key: "logo", type: "image" },
+          ],
+        },
+      ],
+    });
+    const doc: PlenaryDocument = {
+      version: 1,
+      root: [
+        {
+          id: "l",
+          component: "logos",
+          props: { logos: [{ name: "Acme", logo: { media_id: "m1" } }, { name: "Plain" }] },
+        },
+      ],
+    };
+    const out = await html(doc, { client });
+    expect(out).toContain('<img src="/media/m1/original.png" alt="Acme"/>');
+    expect(out).toContain("<li>Plain</li>");
+  });
+
   it("prefers the server-hydrated variant_url over the original", async () => {
     const doc: PlenaryDocument = {
       version: 1,
