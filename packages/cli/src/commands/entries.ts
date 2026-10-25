@@ -91,6 +91,10 @@ export function registerEntries(program: Command, io: Io): void {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
       const client = await contentClient(ctx);
       const result = await client.listEntries(model, await toListOptions(flags, io.stdin));
+      // A singleton model's collection route answers with its one entry, not a list.
+      if (!Array.isArray(result.items)) {
+        throw usageError(`${model} is a singleton; use 'plenary entries get ${model}'`);
+      }
       if (ctx.json) {
         io.stdout.write(toJson(result) + "\n");
         return;

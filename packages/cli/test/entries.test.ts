@@ -59,6 +59,13 @@ describe("plenary entries list / get", () => {
     expect(io.out()).toMatch(/^e1 +hello$/m);
   });
 
+  it("points a singleton model at entries get", async () => {
+    const { fetch } = stubFetch([{ status: 200, body: entry }]);
+    const io = testIo({ fetch, env });
+    expect(await run(["entries", "list", "settings"], io)).toBe(2);
+    expect(io.err()).toContain("settings is a singleton; use 'plenary entries get settings'");
+  });
+
   it("resolves the locale from the site when none is configured", async () => {
     const { fetch, calls } = stubFetch([
       { status: 200, body: [{ key: "main", default_locale: "fr-ca" }] },
