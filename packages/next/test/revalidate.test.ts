@@ -53,6 +53,14 @@ describe("createRevalidateHandler", () => {
     expect(await res.json()).toMatchObject({ paths: ["/about"] });
   });
 
+  it("revalidates a root-folder home entry as /", async () => {
+    const handler = createRevalidateHandler({ secret: SECRET });
+    const root = await handler(deliver(entryEvent({ entry: { id: "e1", slug: "home", path: "/" } })));
+    expect(await root.json()).toMatchObject({ paths: ["/"] });
+    const nested = await handler(deliver(entryEvent({ entry: { id: "e2", slug: "home", path: "/docs" } })));
+    expect(await nested.json()).toMatchObject({ paths: ["/docs/home"] });
+  });
+
   it("skips slugless entries (singletons) when unmapped", async () => {
     const handler = createRevalidateHandler({ secret: SECRET });
     const body = entryEvent({ entry: { id: "e1" }, model: { id: "m2", key: "global-settings" } });

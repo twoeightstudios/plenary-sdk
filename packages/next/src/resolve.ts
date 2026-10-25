@@ -40,11 +40,13 @@ export interface RevalidateOptions extends ParseWebhookOptions {
 }
 
 /** Default URL for an entry: folder path + slug (`/blog` + `spring-sale` →
- * `/blog/spring-sale`). Entries without a slug (singletons) get no default. */
+ * `/blog/spring-sale`). A root-folder entry slugged `home` is the site's home
+ * page, `/`. Entries without a slug (singletons) get no default. */
 export function entryUrl(payload: EntryWebhookPayload): string | null {
   const { slug, path } = payload.entry;
   if (!slug) return null;
   const dir = path && path !== "/" ? path : "";
+  if (!dir && slug === "home") return "/";
   return `${dir}/${slug}`;
 }
 
