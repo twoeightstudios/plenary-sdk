@@ -4,6 +4,7 @@ import { request } from "../api/http.js";
 import { usageError } from "../errors.js";
 import { confirm } from "../input.js";
 import { formatTable, toJson } from "../output.js";
+import { requireSiteKey } from "../entries/client.js";
 
 interface Site {
   key: string;
@@ -15,6 +16,7 @@ interface Site {
 }
 
 interface RoleItem {
+  site_key: string;
   key: string;
   name: string;
   description: string | null;
@@ -89,13 +91,16 @@ export function registerAdmin(program: Command, io: Io): void {
       io.stdout.write(formatTable(rows, ["KEY", "NAME", "DEFAULT", "LOCALES", "TIMEZONE", ""]) + "\n");
     });
 
-  const roles = program.command("roles").description("Roles (needs a user session)");
+  // A role belongs to a site, so both commands take the configured one
+  // (--site, PLENARY_SITE_KEY or siteKey in plenary.json).
+  const roles = program.command("roles").description("The configured site's roles (needs a super user session)");
   roles
     .command("list")
-    .description("List roles")
+    .description("List the site's roles")
     .action(async (_flags: unknown, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
-      const res = await request<RoleItem[]>(ctx, "GET", "roles", { auth: "session" });
+      const site = requireSiteKey(ctx);
+      const res = await request<RoleItem[]>(ctx, "GET", `sites/${encodeURIComponent(site)}/roles`, { auth: "session" });
       if (ctx.json) {
         io.stdout.write(toJson(res.data) + "\n");
         return;
@@ -111,17 +116,21 @@ export function registerAdmin(program: Command, io: Io): void {
     });
   roles
     .command("get")
-    .description("Show a role and its grants")
+    .description("Show one of the site's roles and its grants")
     .argument("<key>")
     .action(async (key: string, _flags: unknown, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
-      const res = await request<Role>(ctx, "GET", `roles/${encodeURIComponent(key)}`, { auth: "session" });
+      const site = requireSiteKey(ctx);
+      const res = await request<Role>(ctx, "GET", `sites/${encodeURIComponent(site)}/roles/${encodeURIComponent(key)}`, {
+        auth: "session",
+      });
       if (ctx.json) {
         io.stdout.write(toJson(res.data) + "\n");
         return;
       }
       const r = res.data;
       const head = [
+        ["Site", r.site_key],
         ["Key", r.key],
         ["Name", r.name],
         ["System", r.is_system ? "yes" : "no"],

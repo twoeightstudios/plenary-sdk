@@ -28,7 +28,7 @@ function stored() {
 }
 
 const tokens = { status: "success", access_token: "acc-1", refresh_token: "ref-1" };
-const meUser = { principal: "user", user_id: "u1", role: "admin", role_name: "Admin", grants: [] };
+const meUser = { principal: "user", user_id: "u1", is_super_user: true, grants: [] };
 
 describe("credential store", () => {
   it("writes under XDG_CONFIG_HOME with owner-only permissions", () => {
@@ -49,7 +49,7 @@ describe("credential store", () => {
 });
 
 describe("plenary login", () => {
-  it("signs in with env credentials, stores only the refresh token, and names the role", async () => {
+  it("signs in with env credentials, stores only the refresh token, and says what the user is", async () => {
     const { fetch, calls } = stubFetch([{ status: 200, body: tokens }, { status: 200, body: meUser }]);
     const io = testIo({ fetch, env: env({ PLENARY_USERNAME: "jane", PLENARY_PASSWORD: "pw" }) });
     expect(await run(["login"], io)).toBe(0);
@@ -58,7 +58,7 @@ describe("plenary login", () => {
     expect((calls[1]?.init.headers as Record<string, string>).Authorization).toBe("Bearer acc-1");
     expect(stored()[BASE]).toMatchObject({ refresh_token: "ref-1", identifier: "jane" });
     expect(readFileSync(credentialsPath(io), "utf8")).not.toContain("acc-1");
-    expect(io.out()).toBe(`logged in to ${BASE} as jane (Admin)\n`);
+    expect(io.out()).toBe(`logged in to ${BASE} as jane (super user)\n`);
   });
 
   it("walks otp_required → send → verify when a terminal answers the prompts", async () => {
@@ -108,12 +108,13 @@ describe("a stored session", () => {
   it("is refreshed once per run, the rotated token written back, and used for admin routes", async () => {
     const { fetch, calls } = stubFetch([
       { status: 200, body: { status: "success", access_token: "acc-2", refresh_token: "ref-new" } },
-      { status: 200, body: [{ key: "admin", name: "Admin", is_system: true, grant_count: 3, assigned_user_count: 1 }] },
+      { status: 200, body: [{ site_key: "main", key: "admin", name: "Admin", is_system: true, grant_count: 3, assigned_user_count: 1 }] },
     ]);
-    const io = { ...withSession(), fetch };
+    const io = { ...withSession({ PLENARY_SITE_KEY: "main" }), fetch };
     expect(await run(["roles", "list"], io)).toBe(0);
     expect(calls[0]?.url).toBe(`${BASE}/api/v1/auth/refresh`);
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ refresh_token: "ref-old" });
+    expect(calls[1]?.url).toBe(`${BASE}/api/v1/sites/main/roles`);
     expect((calls[1]?.init.headers as Record<string, string>).Authorization).toBe("Bearer acc-2");
     expect(stored()[BASE]?.refresh_token).toBe("ref-new");
     expect(io.out()).toContain("admin  Admin  3       1      system");
@@ -139,14 +140,14 @@ describe("a stored session", () => {
 
   it("is dropped with a clear message when the server refuses the refresh", async () => {
     const { fetch } = stubFetch([{ status: 401, body: { error: { code: "session_revoked" } } }]);
-    const io = { ...withSession(), fetch };
+    const io = { ...withSession({ PLENARY_SITE_KEY: "main" }), fetch };
     expect(await run(["roles", "list"], io)).toBe(2);
     expect(io.err()).toContain("no longer valid (session_revoked): run `plenary login`");
     expect(stored()[BASE]).toBeUndefined();
   });
 
   it("admin routes refuse to run on a key alone", async () => {
-    const io = testIo({ env: env({ PLENARY_CLI_API_KEY: "pln_prv_k" }) });
+    const io = testIo({ env: env({ PLENARY_CLI_API_KEY: "pln_prv_k", PLENARY_SITE_KEY: "main" }) });
     expect(await run(["roles", "list"], io)).toBe(2);
     expect(io.err()).toContain("needs a user session");
   });
@@ -170,7 +171,7 @@ describe("a stored session", () => {
     const io = { ...withSession({ PLENARY_CLI_API_KEY: "pln_prv_k" }), fetch };
     expect(await run(["whoami"], io)).toBe(0);
     expect(io.out()).toContain('API key   private "Deploy" (1 grants), used for content commands');
-    expect(io.out()).toContain("Session   jane (Admin), used for admin commands\n");
+    expect(io.out()).toContain("Session   jane (super user), used for admin commands\n");
   });
 });
 

@@ -17,8 +17,16 @@ interface Tokens {
 
 interface MeUser {
   principal: "user";
-  role: string;
-  role_name?: string;
+  is_super_user: boolean;
+  grants: { site_key?: string; role_key?: string }[];
+}
+
+/** "super user", or the site roles a session's grants come from. */
+export function describeUser(me: MeUser): string {
+  if (me.is_super_user) return "super user";
+  const roles = new Set<string>();
+  for (const g of me.grants) if (g.role_key && g.site_key) roles.add(`${g.role_key} on ${g.site_key}`);
+  return roles.size ? [...roles].join(", ") : "no site roles";
 }
 
 /** The password, then OTP, then tokens conversation, prompting only where needed. */
@@ -93,11 +101,11 @@ $XDG_CONFIG_HOME/plenary/credentials.json, keyed by instance.`,
       const me = await request<MeUser>(ctx, "GET", "auth/me", { auth: "session" });
       if (ctx.json) {
         io.stdout.write(
-          toJson({ base_url: baseUrl, identifier, role: me.data.role, credentials: credentialsPath(io) }) + "\n",
+          toJson({ base_url: baseUrl, identifier, is_super_user: me.data.is_super_user, credentials: credentialsPath(io) }) + "\n",
         );
         return;
       }
-      io.stdout.write(`logged in to ${baseUrl} as ${identifier} (${me.data.role_name ?? me.data.role})\n`);
+      io.stdout.write(`logged in to ${baseUrl} as ${identifier} (${describeUser(me.data)})\n`);
     });
 
   program
@@ -150,9 +158,9 @@ $XDG_CONFIG_HOME/plenary/credentials.json, keyed by instance.`,
       if (stored) {
         const headers = await credentialHeaders(ctx, "session");
         const me = await request<MeUser>(ctx, "GET", "auth/me", { auth: "none", headers });
-        out.session = { identifier: stored.identifier ?? null, role: me.data.role, role_name: me.data.role_name ?? null };
+        out.session = { identifier: stored.identifier ?? null, is_super_user: me.data.is_super_user };
         lines.push(
-          `Session   ${stored.identifier ?? "user"} (${me.data.role_name ?? me.data.role}), used for admin commands${
+          `Session   ${stored.identifier ?? "user"} (${describeUser(me.data)}), used for admin commands${
             ctx.apiKey ? "" : " and content"
           }`,
         );

@@ -22,7 +22,7 @@ interface DirOption {
 /**
  * The site whose tree the command moves: the configured one (--site,
  * PLENARY_SITE_KEY, plenary.json) unless --all-sites asks for the whole
- * instance. A site's tree never holds roles, which are instance-wide.
+ * instance. Roles belong to a site, so only a site's tree holds them.
  */
 function siteOf(ctx: Context, opts: DirOption): string | undefined {
   return opts.allSites ? undefined : ctx.siteKey;
@@ -35,9 +35,9 @@ function kindsOf(opts: DirOption, site?: string): Kind[] {
   } catch (err) {
     throw usageError(`--only: ${(err as Error).message}`);
   }
-  if (!site) return kinds;
+  if (site) return kinds;
   if (opts.only && opts.only !== "all" && kinds.includes("roles")) {
-    throw usageError(`roles are instance-wide and not part of site ${site}'s tree; use --all-sites`);
+    throw usageError("roles belong to a site and are not part of the instance-wide tree; drop --all-sites");
   }
   return kinds.filter((k) => k !== "roles");
 }
@@ -123,7 +123,7 @@ async function runImport(ctx: Context, root: string, opts: DirOption, apply: boo
 }
 
 const onlyOption = ["--only <kinds>", "comma list of models, forms, roles, sites (default: all)"] as const;
-const allSitesOption = ["--all-sites", "the whole instance, not just the configured site (roles need this)"] as const;
+const allSitesOption = ["--all-sites", "the whole instance, not just the configured site (no roles)"] as const;
 
 export function registerMetadata(program: Command, io: Io): void {
   const metadata = program
@@ -135,10 +135,11 @@ export function registerMetadata(program: Command, io: Io): void {
 The tree is models/, forms/, roles/ and sites/ under the metadata directory
 ("metadataDir" in plenary.json, default ./plenary), one <key>.yaml per
 entity. With a site configured (--site, PLENARY_SITE_KEY or "siteKey" in
-plenary.json) the tree is that site's alone: its models, forms and site file,
-never roles, and --prune deletes only within it. --all-sites moves the whole
-instance. Models and forms need an API key or a session; roles and sites need
-a user session (plenary login). See docs/CLI.md.`,
+plenary.json) the tree is that site's alone: its models, forms, roles and
+site file, and --prune deletes only within it. --all-sites moves the whole
+instance, which holds no roles. Models and forms need an API key or a
+session; roles need a super user session and sites a session that may update
+them (plenary login). See docs/CLI.md.`,
     );
 
   metadata

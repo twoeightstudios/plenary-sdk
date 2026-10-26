@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { describeUser } from "./auth.js";
 import { PlenaryError } from "@plenary/client";
 import { resolveContext, type GlobalOptions, type Io } from "../config.js";
 import { credentialHeaders, request } from "../api/http.js";
@@ -18,11 +19,12 @@ interface MeGrant {
   site_key?: string;
   content_model_id?: string;
   source: string;
+  role_key?: string;
 }
 
 type Me =
   | { principal: "api_key"; key_id: string; key_type: string; name: string; grants: MeGrant[]; site_key?: string }
-  | { principal: "user"; user_id: string; role: string; role_name?: string; grants: MeGrant[] };
+  | { principal: "user"; user_id: string; is_super_user: boolean; grants: MeGrant[] };
 
 export function registerStatus(program: Command, io: Io): void {
   program
@@ -75,7 +77,7 @@ export function registerStatus(program: Command, io: Io): void {
           me.site_key ? `, site ${me.site_key}` : ", instance-wide"
         })`);
       } else if (me?.principal === "user") {
-        lines.push(`Credential user session (stored login), role ${me.role_name ?? me.role}`);
+        lines.push(`Credential user session (stored login), ${describeUser(me)}`);
       } else if (credentialError) {
         lines.push(`Credential rejected: ${credentialError.code} (HTTP ${credentialError.status})`);
       } else if (undescribed) {
