@@ -38,6 +38,7 @@ export {
 export type {
   ClientConfig,
   Entry,
+  EntryDraft,
   Where,
   WhereCondition,
   FilterTree,

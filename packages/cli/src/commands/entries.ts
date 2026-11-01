@@ -63,7 +63,12 @@ interface EntryBody {
 // --include narrows the response to the fields it names, so any column may be
 // missing from a row and prints blank.
 function entryRow(e: Partial<Entry>): string[] {
-  return [e.id ?? "", e.status ?? "", e.slug ?? "", e.title ?? "", e.updated_at ?? ""];
+  return [e.id ?? "", statusLabel(e), e.slug ?? "", e.title ?? "", e.updated_at ?? ""];
+}
+
+/** The status column: a published entry with changes pending is `published*`. */
+function statusLabel(e: Partial<Entry>): string {
+  return `${e.status ?? ""}${e.draft ? "*" : ""}`;
 }
 
 const ENTRY_HEADER = ["ID", "STATUS", "SLUG", "TITLE", "UPDATED"];
@@ -146,31 +151,45 @@ export function registerEntries(program: Command, io: Io): void {
       .description("Update an entry: --data is merged into its fields (a null removes one)")
       .argument("<model>")
       .argument("<slug-or-id>"),
-  ).action(async (model: string, slug: string, flags: WriteFlags, cmd: Command) => {
-    const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
-    const client = await contentClient(ctx);
-    const current = await client.getEntry(model, slug);
-    const fields: Record<string, unknown> = { ...current.data };
-    if (flags.data !== undefined) {
-      for (const [k, v] of Object.entries(await readObject(flags.data, io.stdin))) {
-        if (v === null) delete fields[k];
-        else fields[k] = v;
+  )
+    .option("--publish", "publish it right after updating (on a published entry, publish the pending changes)")
+    .addHelpText(
+      "after",
+      `
+On a published entry the update is saved as pending changes and the live
+copy stays as it was until the entry is published again; --data is then
+merged into the pending copy. --publish makes the change live in a second
+call.`,
+    )
+    .action(async (model: string, slug: string, flags: WriteFlags & { publish?: boolean }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const client = await contentClient(ctx);
+      const current = await client.getEntry(model, slug);
+      // Pending changes are what the editor last saved, so they are what --data
+      // merges into; carrying the live copy forward would silently drop them.
+      const working = current.draft ?? current;
+      const fields: Record<string, unknown> = { ...working.data };
+      if (flags.data !== undefined) {
+        for (const [k, v] of Object.entries(await readObject(flags.data, io.stdin))) {
+          if (v === null) delete fields[k];
+          else fields[k] = v;
+        }
       }
-    }
-    // PUT replaces the whole entry, so everything not being changed is carried.
-    const body: EntryBody = {
-      fields,
-      slug: current.slug ?? undefined,
-      locale: current.locale ?? undefined,
-      folder_id: current.folder_id,
-      publish_at: current.publish_at,
-      unpublish_at: current.unpublish_at,
-    };
-    applyWriteFlags(body, flags);
-    await applyFolderPath(ctx, model, body, flags);
-    const entry = (await request<Entry>(ctx, "PUT", `content/${encodeURIComponent(current.id)}`, { body })).data;
-    report(ctx, entry, "updated");
-  });
+      // PUT replaces the whole entry, so everything not being changed is carried.
+      const body: EntryBody = {
+        fields,
+        slug: working.slug ?? undefined,
+        locale: current.locale ?? undefined,
+        folder_id: current.folder_id,
+        publish_at: current.publish_at,
+        unpublish_at: current.unpublish_at,
+      };
+      applyWriteFlags(body, flags);
+      await applyFolderPath(ctx, model, body, flags);
+      let entry = (await request<Entry>(ctx, "PUT", `content/${encodeURIComponent(current.id)}`, { body })).data;
+      if (flags.publish) entry = await publish(ctx, entry.id, "publish");
+      report(ctx, entry, "updated");
+    });
 
   entries
     .command("delete")
@@ -186,16 +205,40 @@ export function registerEntries(program: Command, io: Io): void {
       else io.stdout.write(`deleted ${id}\n`);
     });
 
-  for (const action of ["publish", "unpublish"] as const) {
-    entries
-      .command(action)
-      .description(`${action === "publish" ? "Publish" : "Unpublish"} an entry now`)
-      .argument("<id>")
-      .action(async (id: string, _flags: unknown, cmd: Command) => {
-        const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
-        report(ctx, await publish(ctx, id, action), action === "publish" ? "published" : "unpublished");
-      });
-  }
+  entries
+    .command("publish")
+    .description("Publish an entry now; on a published entry, make its pending changes live")
+    .argument("<id>")
+    .action(async (id: string, _flags: unknown, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      report(ctx, await publish(ctx, id, "publish"), "published");
+    });
+
+  entries
+    .command("unpublish")
+    .description("Unpublish an entry now")
+    .argument("<id>")
+    .option("--draft <merge|discard>", "with changes pending: keep them as the draft's content (merge) or drop them (discard)")
+    .action(async (id: string, flags: { draft?: string }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const entry = (
+        await request<Entry>(ctx, "POST", `content/${encodeURIComponent(id)}/unpublish`, { query: { draft: flags.draft } })
+      ).data;
+      report(ctx, entry, "unpublished");
+    });
+
+  entries
+    .command("discard")
+    .description("Drop the pending changes on a published entry, leaving the live copy as it is")
+    .argument("<id>")
+    .option("--note <text>", "revision note")
+    .action(async (id: string, flags: { note?: string }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const entry = (
+        await request<Entry>(ctx, "DELETE", `content/${encodeURIComponent(id)}/draft`, { query: { note: flags.note } })
+      ).data;
+      report(ctx, entry, "discarded");
+    });
 
   withListFlags(
     entries.command("export").description("Write every matching entry to stdout as NDJSON").argument("<model>"),
@@ -315,5 +358,5 @@ async function findBySlug(client: PlenaryClient, model: string, body: EntryBody)
 
 function report(ctx: Context, entry: Entry, verb: string): void {
   if (ctx.json) ctx.io.stdout.write(toJson(entry) + "\n");
-  else ctx.io.stdout.write(`${verb} ${entry.id}${entry.slug ? `  ${entry.slug}` : ""}  (${entry.status})\n`);
+  else ctx.io.stdout.write(`${verb} ${entry.id}${entry.slug ? `  ${entry.slug}` : ""}  (${statusLabel(entry)})\n`);
 }

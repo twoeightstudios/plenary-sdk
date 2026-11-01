@@ -37,6 +37,21 @@ export interface Entry<TData = Record<string, unknown>> {
   path: string;
   /** Field values keyed by field key; a `blocks` field holds a component tree. */
   data: TData;
+  /**
+   * Changes saved to a published entry that are not live yet, or null (absent
+   * on a read through a public key). `data` and `slug` stay the live copy
+   * until the entry is published again. A public key flagged `include_drafts`
+   * reads the pending content in `data` and `slug` instead and never sees
+   * this key.
+   */
+  draft?: EntryDraft | null;
+}
+
+/** The pending changes on a published entry: the content a publish would make live. */
+export interface EntryDraft<TData = Record<string, unknown>> {
+  data: TData;
+  slug: string | null;
+  updated_at: string;
 }
 
 /** Comparison operators supported by `where:` and filter trees. */

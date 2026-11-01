@@ -130,6 +130,51 @@ describe("plenary entries create / update / delete / publish", () => {
   });
 });
 
+// A published entry carries its unpublished edits in `draft`; the live copy is
+// untouched until the entry is published again.
+describe("plenary entries with changes pending", () => {
+  const pending = {
+    ...entry,
+    status: "published",
+    draft: { slug: "hello-2", data: { title: "Pending", body: "y" }, updated_at: "2026-01-03T00:00:00Z" },
+  };
+
+  it("update merges --data into the pending copy and --publish makes it live", async () => {
+    const { fetch, calls } = stubFetch([{ status: 200, body: pending }, { status: 200, body: pending }, { status: 200, body: { ...entry, status: "published" } }]);
+    const io = testIo({ fetch, env });
+    expect(await run(["entries", "update", "post", "hello", "-d", '{"title":"Newer"}', "--publish"], io)).toBe(0);
+    expect(calls[1]?.init.method).toBe("PUT");
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({
+      fields: { title: "Newer", body: "y" },
+      slug: "hello-2", locale: "en-us", folder_id: "f1", publish_at: null, unpublish_at: "2030-01-01T00:00:00Z",
+    });
+    expect(calls[2]?.url).toBe("https://cms.example.com/api/v1/content/e1/publish");
+    expect(io.out()).toBe("updated e1  hello  (published)\n");
+  });
+
+  it("the table and the report mark the status with a star", async () => {
+    const { fetch } = stubFetch([{ status: 200, body: [pending] }, { status: 200, body: pending }, { status: 200, body: pending }]);
+    const io = testIo({ fetch, env });
+    expect(await run(["entries", "list", "post"], io)).toBe(0);
+    expect(io.out()).toContain("published*");
+    const io2 = testIo({ fetch, env });
+    expect(await run(["entries", "update", "post", "hello"], io2)).toBe(0);
+    expect(io2.out()).toBe("updated e1  hello  (published*)\n");
+  });
+
+  it("unpublish --draft and discard reach their routes", async () => {
+    const { fetch, calls } = stubFetch([{ status: 200, body: entry }, { status: 200, body: { ...entry, status: "published" } }]);
+    const io = testIo({ fetch, env });
+    expect(await run(["entries", "unpublish", "e1", "--draft", "merge"], io)).toBe(0);
+    expect(await run(["entries", "discard", "e1", "--note", "nope"], io)).toBe(0);
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+      "POST https://cms.example.com/api/v1/content/e1/unpublish?draft=merge",
+      "DELETE https://cms.example.com/api/v1/content/e1/draft?note=nope",
+    ]);
+    expect(io.out()).toBe("unpublished e1  hello  (draft)\ndiscarded e1  hello  (published)\n");
+  });
+});
+
 describe("plenary entries export / import", () => {
   it("export pages through every entry as NDJSON", async () => {
     const page = Array.from({ length: 100 }, (_, i) => ({ ...entry, id: `e${i}` }));
