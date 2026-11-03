@@ -1,6 +1,6 @@
 {
   "name": "@plenary/react",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Plenary React renderer, component registry, built-in components, and preview bridge.",
   "type": "module",
   "sideEffects": false,
