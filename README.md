@@ -12,6 +12,7 @@ builder.
 | [`@plenary/client`](packages/client) | Framework-free API client: content fetch + public form submission + query builder. *(Phase 2)* |
 | [`@plenary/react`](packages/react) | React renderer, component registry, built-in components, and the preview bridge. *(Phase 4–5)* |
 | [`@plenary/next`](packages/next) | Next.js glue: webhook → cache revalidation handlers (App + Pages Router) and cache-tagged fetch. |
+| [`@plenary/nuxt`](packages/nuxt) | Nuxt glue: a module plus a server handler that turns webhooks into Nitro cache purges. |
 
 ## Develop
 
