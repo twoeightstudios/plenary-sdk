@@ -192,15 +192,36 @@ call.`,
     });
 
   entries
-    .command("delete")
-    .description("Delete an entry (recoverable from history while the model tracks revisions)")
+    .command("archive")
+    .description("Archive an entry (restorable from the console's Archived view while the model tracks revisions)")
     .argument("<id>")
     .option("--note <text>", "revision note")
     .option("-y, --yes", "do not ask")
     .action(async (id: string, flags: { note?: string; yes?: boolean }, cmd: Command) => {
       const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
-      await confirm(io, `Delete entry ${id}?`, Boolean(flags.yes));
+      await confirm(io, `Archive entry ${id}?`, Boolean(flags.yes));
       await request(ctx, "DELETE", `content/${encodeURIComponent(id)}`, { query: { note: flags.note } });
+      if (ctx.json) io.stdout.write(toJson({ id, archived: true }) + "\n");
+      else io.stdout.write(`archived ${id}\n`);
+    });
+
+  // `delete` archived until 1.2; it now purges, so for this release it insists on
+  // --permanent rather than silently turning an old script's archive into a purge.
+  entries
+    .command("delete")
+    .description("Permanently delete an entry and its revision history (a live or an archived one); cannot be undone")
+    .argument("<id>")
+    .option("--permanent", "required this release: delete used to archive, which is now 'entries archive'")
+    .option("-y, --yes", "do not ask")
+    .action(async (id: string, flags: { permanent?: boolean; yes?: boolean }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      if (!flags.permanent) {
+        throw usageError(
+          "entries delete now deletes permanently: pass --permanent, or use 'plenary entries archive' for what delete did before",
+        );
+      }
+      await confirm(io, `Permanently delete entry ${id} and its history? This cannot be undone.`, Boolean(flags.yes));
+      await request(ctx, "DELETE", `content/${encodeURIComponent(id)}`, { query: { permanent: "true" } });
       if (ctx.json) io.stdout.write(toJson({ id, deleted: true }) + "\n");
       else io.stdout.write(`deleted ${id}\n`);
     });

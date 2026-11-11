@@ -111,13 +111,29 @@ describe("plenary entries create / update / delete / publish", () => {
     });
   });
 
-  it("delete needs -y without a terminal and sends the note on the query string", async () => {
+  it("archive needs -y without a terminal and sends the note on the query string", async () => {
     const { fetch, calls } = stubFetch([{ status: 204 }]);
     const io = testIo({ fetch, env });
-    expect(await run(["entries", "delete", "e1"], io)).toBe(2);
+    expect(await run(["entries", "archive", "e1"], io)).toBe(2);
     expect(io.err()).toContain("pass -y");
-    expect(await run(["entries", "delete", "e1", "-y", "--note", "gone"], io)).toBe(0);
+    expect(await run(["entries", "archive", "e1", "-y", "--note", "gone"], io)).toBe(0);
     expect(calls[0]?.url).toBe("https://cms.example.com/api/v1/content/e1?note=gone");
+    expect(calls[0]?.init.method).toBe("DELETE");
+    expect(io.out()).toBe("archived e1\n");
+  });
+
+  it("delete refuses without --permanent, then purges with it", async () => {
+    const { fetch, calls } = stubFetch([{ status: 204 }]);
+    const io = testIo({ fetch, env });
+    // An old script's `entries delete -y` must never become a purge: it errors with a hint.
+    expect(await run(["entries", "delete", "e1", "-y"], io)).toBe(2);
+    expect(io.err()).toContain("entries archive");
+    expect(calls).toHaveLength(0);
+    expect(await run(["entries", "delete", "e1", "--permanent"], io)).toBe(2);
+    expect(io.err()).toContain("cannot be undone");
+    expect(io.err()).toContain("pass -y");
+    expect(await run(["entries", "delete", "e1", "--permanent", "-y"], io)).toBe(0);
+    expect(calls[0]?.url).toBe("https://cms.example.com/api/v1/content/e1?permanent=true");
     expect(calls[0]?.init.method).toBe("DELETE");
     expect(io.out()).toBe("deleted e1\n");
   });
