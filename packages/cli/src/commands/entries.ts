@@ -73,6 +73,16 @@ function statusLabel(e: Partial<Entry>): string {
 
 const ENTRY_HEADER = ["ID", "STATUS", "SLUG", "TITLE", "UPDATED"];
 
+/** One row of GET content/{model}/entries/archived: read off the entry's delete revision. */
+interface ArchivedEntry {
+  id: string;
+  revision_id: string;
+  title: string | null;
+  slug: string | null;
+  archived_at: string;
+  actor: { label: string };
+}
+
 const PAGE = 100;
 
 /** Every entry matching the options, one page at a time. */
@@ -224,6 +234,54 @@ call.`,
       await request(ctx, "DELETE", `content/${encodeURIComponent(id)}`, { query: { permanent: "true" } });
       if (ctx.json) io.stdout.write(toJson({ id, deleted: true }) + "\n");
       else io.stdout.write(`deleted ${id}\n`);
+    });
+
+  entries
+    .command("archived")
+    .description("List a model's archived entries, newest first")
+    .argument("<model>")
+    .option("--limit <n>", "page size (max 200)")
+    .option("--offset <n>", "rows to skip")
+    .action(async (model: string, flags: { limit?: string; offset?: string }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      const siteKey = requireSiteKey(ctx);
+      const res = await request<ArchivedEntry[]>(ctx, "GET", `content/${encodeURIComponent(model)}/entries/archived`, {
+        query: { site_key: siteKey, limit: flags.limit, offset: flags.offset },
+      });
+      if (ctx.json) {
+        io.stdout.write(toJson(res.data) + "\n");
+        return;
+      }
+      const rows = res.data.map((r) => [r.id, r.slug ?? "", r.title ?? "", r.archived_at, r.actor.label]);
+      io.stdout.write(formatTable(rows, ["ID", "SLUG", "TITLE", "ARCHIVED", "BY"]) + "\n");
+      const total = res.headers.get("X-Total-Count");
+      if (total !== null) io.stdout.write(`${res.data.length} of ${total}\n`);
+    });
+
+  entries
+    .command("restore")
+    .description("Restore an archived entry; it comes back as a draft under its original id")
+    .argument("<id>")
+    .option("--note <text>", "revision note")
+    .action(async (id: string, flags: { note?: string }, cmd: Command) => {
+      const ctx = resolveContext(cmd.optsWithGlobals<GlobalOptions>(), io);
+      // An archived entry is one whose newest revision is its delete; the
+      // restore route takes that revision, not the entry.
+      const [newest] = (
+        await request<{ id: string; action: string }[]>(ctx, "GET", `content/${encodeURIComponent(id)}/revisions`, {
+          query: { limit: "1" },
+        })
+      ).data;
+      if (!newest) throw usageError(`entry ${id} has no history to restore from`);
+      if (newest.action !== "delete") {
+        throw usageError(`entry ${id} is not archived: its newest revision is a ${newest.action}`);
+      }
+      const entry = (
+        await request<Entry>(ctx, "POST", `revisions/${encodeURIComponent(newest.id)}/restore`, {
+          body: flags.note === undefined ? {} : { note: flags.note },
+        })
+      ).data;
+      report(ctx, entry, "restored");
     });
 
   entries

@@ -138,6 +138,34 @@ describe("plenary entries create / update / delete / publish", () => {
     expect(io.out()).toBe("deleted e1\n");
   });
 
+  it("archived lists the model's archived entries with the total", async () => {
+    const row = { id: "e1", revision_id: "r9", title: "Hello", slug: "hello", archived_at: "2026-02-01T00:00:00Z", actor: { type: "user", label: "ed@x.io" } };
+    const { fetch, calls } = stubFetch([{ status: 200, body: [row], headers: { "X-Total-Count": "3" } }]);
+    const io = testIo({ fetch, env });
+    expect(await run(["entries", "archived", "post", "--limit", "1"], io)).toBe(0);
+    expect(calls[0]?.url).toBe("https://cms.example.com/api/v1/content/post/entries/archived?site_key=main&limit=1");
+    expect(io.out()).toContain("e1  hello  Hello  2026-02-01T00:00:00Z  ed@x.io");
+    expect(io.out()).toContain("1 of 3");
+  });
+
+  it("restore replays the entry's delete revision and refuses a live entry", async () => {
+    const { fetch, calls } = stubFetch([
+      { status: 200, body: [{ id: "r9", action: "delete" }] },
+      { status: 200, body: entry },
+      { status: 200, body: [{ id: "r8", action: "update" }] },
+    ]);
+    const io = testIo({ fetch, env });
+    expect(await run(["entries", "restore", "e1", "--note", "back"], io)).toBe(0);
+    expect(calls[0]?.url).toBe("https://cms.example.com/api/v1/content/e1/revisions?limit=1");
+    expect(calls[1]?.url).toBe("https://cms.example.com/api/v1/revisions/r9/restore");
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ note: "back" });
+    expect(io.out()).toBe("restored e1  hello  (draft)\n");
+    const io2 = testIo({ fetch, env });
+    expect(await run(["entries", "restore", "e1"], io2)).toBe(2);
+    expect(io2.err()).toContain("not archived: its newest revision is a update");
+    expect(calls).toHaveLength(3);
+  });
+
   it("publish and unpublish post to the lifecycle routes", async () => {
     const { fetch, calls } = stubFetch([{ status: 200, body: entry }, { status: 200, body: entry }]);
     expect(await run(["entries", "publish", "e1"], testIo({ fetch, env }))).toBe(0);
