@@ -9,6 +9,7 @@ import { registerCatalog } from "./commands/catalog.js";
 import { registerEntries } from "./commands/entries.js";
 import { registerContentFolders } from "./commands/folders.js";
 import { registerFormEntries } from "./commands/formentries.js";
+import { registerGraphQL } from "./commands/graphql.js";
 import { registerMedia } from "./commands/media.js";
 import { registerMetadata } from "./commands/metadata.js";
 import { registerInit } from "./commands/init.js";
@@ -51,6 +52,7 @@ export function createProgram(io: Io): Command {
   registerContentFolders(program, io);
   registerMedia(program, io);
   registerAdmin(program, io);
+  registerGraphQL(program, io);
   registerApi(program, io);
   return program;
 }

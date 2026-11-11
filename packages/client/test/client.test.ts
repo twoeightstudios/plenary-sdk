@@ -4,6 +4,7 @@ import {
   PlenaryNotFoundError,
   PlenaryValidationError,
   PlenaryForbiddenError,
+  PlenaryGraphQLError,
   type ClientConfig,
 } from "../src/index.js";
 
@@ -137,5 +138,67 @@ describe("createClient — error mapping", () => {
     await expect(
       createClient(config(fetch)).getSingleton("home", { siteKey: "other" }),
     ).rejects.toBeInstanceOf(PlenaryForbiddenError);
+  });
+});
+
+describe("createClient — graphql", () => {
+  const query = "query Posts($locale: String, $limit: Int) { post(locale: $locale, limit: $limit) { items { slug } } }";
+
+  it("posts the document with the site on the URL and fills a declared $locale from the config", async () => {
+    const { fetch, calls } = stubFetch(200, { data: { post: { items: [{ slug: "hello" }] } } });
+    const data = await createClient(config(fetch)).graphql<{ post: { items: { slug: string }[] } }>(query, { limit: 2 });
+
+    const { url, init } = calls[0]!;
+    expect(url).toBe("https://cms.example.com/api/v1/graphql?site_key=main");
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>)["X-API-KEY"]).toBe("pk_test");
+    expect(JSON.parse(String(init.body))).toEqual({ query, variables: { limit: 2, locale: "en-us" } });
+    expect(data.post.items[0]?.slug).toBe("hello");
+  });
+
+  it("leaves the locale alone when the caller sets it or the document has no $locale", async () => {
+    const { fetch, calls } = stubFetch(200, { data: {} });
+    const client = createClient(config(fetch));
+    await client.graphql(query, { locale: "fr" });
+    await client.graphql("{ post { items { slug } } }");
+    expect(JSON.parse(String(calls[0]!.init.body)).variables).toEqual({ locale: "fr" });
+    expect(JSON.parse(String(calls[1]!.init.body)).variables).toEqual({});
+  });
+
+  it("sends operationName and the cache tags on the request", async () => {
+    const { fetch, calls } = stubFetch(200, { data: {} });
+    await createClient(config(fetch)).graphql(query, {}, { operationName: "Posts", tags: ["plenary:model:post"] });
+    expect(JSON.parse(String(calls[0]!.init.body)).operationName).toBe("Posts");
+    expect((calls[0]!.init as { next?: { tags: string[] } }).next).toEqual({ tags: ["plenary:model:post"] });
+  });
+
+  it("throws PlenaryGraphQLError carrying the errors and partial data of a 200", async () => {
+    const { fetch } = stubFetch(200, {
+      data: { post: null, page: { items: [] } },
+      errors: [{ message: "entry_query_limit_exceeded", path: ["post"], extensions: { code: "entry_query_limit_exceeded", limit: 501, max: 500 } }],
+    });
+    const err = await createClient(config(fetch)).graphql(query).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PlenaryGraphQLError);
+    const g = err as PlenaryGraphQLError;
+    expect(g.status).toBe(200);
+    expect(g.code).toBe("entry_query_limit_exceeded");
+    expect(g.vars).toEqual({ limit: 501, max: 500 });
+    expect(g.data).toEqual({ post: null, page: { items: [] } });
+    expect(g.errors).toHaveLength(1);
+  });
+
+  it("throws PlenaryGraphQLError with the status of a refused document", async () => {
+    const { fetch } = stubFetch(400, { errors: [{ message: "Cannot query field", extensions: { code: "graphql_query_invalid" } }] });
+    const err = await createClient(config(fetch)).graphql("{ nope }").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PlenaryGraphQLError);
+    expect((err as PlenaryGraphQLError).status).toBe(400);
+    expect((err as PlenaryGraphQLError).code).toBe("graphql_query_invalid");
+    expect((err as PlenaryGraphQLError).vars).toBeUndefined();
+  });
+
+  it("maps a request-level refusal through the REST envelope", async () => {
+    const { fetch } = stubFetch(403, { error: { code: "permission_denied" } });
+    const err = await createClient(config(fetch)).graphql("{ post { total } }").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PlenaryForbiddenError);
   });
 });

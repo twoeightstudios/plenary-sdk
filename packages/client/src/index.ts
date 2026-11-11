@@ -15,7 +15,9 @@ export {
   PlenaryNotFoundError,
   PlenaryValidationError,
   PlenaryForbiddenError,
+  PlenaryGraphQLError,
   errorFromResponse,
+  type GraphQLErrorItem,
 } from "./errors.js";
 export {
   ENTRY_WEBHOOK_EVENTS,
@@ -58,6 +60,7 @@ export type {
   PublicFormDefinition,
   FormSubmitOptions,
   FormSubmitResult,
+  GraphQLOptions,
   MediaVariant,
   MediaDetail,
 } from "./types.js";

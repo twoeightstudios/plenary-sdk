@@ -13,6 +13,18 @@ export interface ClientConfig {
   fetch?: typeof fetch;
 }
 
+/** Options for {@link PlenaryClient.graphql}. */
+export interface GraphQLOptions {
+  /** The operation to run when the document holds several. */
+  operationName?: string;
+  /**
+   * Cache tags for the request, sent as `next.tags` on the fetch call. A
+   * GraphQL read names no single model in its URL, so `createTaggedFetch`
+   * does not tag it; name the tags here instead.
+   */
+  tags?: string[];
+}
+
 /** A content entry. `data` is generic so consumers can type their fields. */
 export interface Entry<TData = Record<string, unknown>> {
   id: string;

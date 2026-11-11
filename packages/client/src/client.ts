@@ -7,10 +7,11 @@ import type {
   PublicFormDefinition,
   FormSubmitOptions,
   FormSubmitResult,
+  GraphQLOptions,
   MediaDetail,
 } from "./types.js";
 import { buildReadParams, buildListParams, type QueryBase } from "./query.js";
-import { errorFromResponse } from "./errors.js";
+import { errorFromResponse, PlenaryGraphQLError, type GraphQLErrorItem } from "./errors.js";
 
 /** The content client returned by {@link createClient}. */
 export interface PlenaryClient {
@@ -52,6 +53,28 @@ export interface PlenaryClient {
    * contexts or by sites configured with a media-capable key.
    */
   getMedia(mediaId: string): Promise<MediaDetail>;
+
+  /**
+   * Run a GraphQL query against the site and return its `data`. The site
+   * goes on the URL as for a content read; when the document declares a
+   * `$locale` variable the caller did not set, the client's locale fills it.
+   * Any `errors` in the response reject with a {@link PlenaryGraphQLError}.
+   */
+  graphql<TData = Record<string, unknown>>(
+    query: string,
+    variables?: Record<string, unknown>,
+    opts?: GraphQLOptions,
+  ): Promise<TData>;
+}
+
+interface GraphQLResponse {
+  data?: unknown;
+  errors?: GraphQLErrorItem[];
+}
+
+/** Whether the document declares the variable, as `$name:` or `$name :`. */
+function declaresVariable(query: string, name: string): boolean {
+  return new RegExp(`\\$${name}\\s*:`).test(query);
 }
 
 function joinUrl(baseUrl: string, path: string): string {
@@ -62,23 +85,35 @@ export function createClient(config: ClientConfig): PlenaryClient {
   const base: QueryBase = { siteKey: config.siteKey, locale: config.locale };
   const doFetch = config.fetch ?? globalThis.fetch;
 
-  async function request<T>(
+  async function send(
     method: string,
     path: string,
     params: URLSearchParams,
     body?: unknown,
-  ): Promise<{ data: T; response: Response }> {
+    init: Record<string, unknown> = {},
+  ): Promise<{ parsed: unknown; response: Response }> {
     const url = `${joinUrl(config.baseUrl, path)}?${params.toString()}`;
     const headers: Record<string, string> = { "X-API-KEY": config.apiKey };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
     const response = await doFetch(url, {
+      ...init,
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
 
     const parsed = response.status === 204 ? null : await response.json().catch(() => null);
+    return { parsed, response };
+  }
+
+  async function request<T>(
+    method: string,
+    path: string,
+    params: URLSearchParams,
+    body?: unknown,
+  ): Promise<{ data: T; response: Response }> {
+    const { parsed, response } = await send(method, path, params, body);
     if (!response.ok) {
       throw errorFromResponse(response.status, parsed);
     }
@@ -154,6 +189,25 @@ export function createClient(config: ClientConfig): PlenaryClient {
         new URLSearchParams(),
       );
       return data;
+    },
+
+    async graphql<TData>(query: string, variables: Record<string, unknown> = {}, opts: GraphQLOptions = {}) {
+      const params = new URLSearchParams({ site_key: base.siteKey });
+      const vars = { ...variables };
+      if (vars.locale === undefined && declaresVariable(query, "locale")) vars.locale = base.locale;
+      const body: Record<string, unknown> = { query, variables: vars };
+      if (opts.operationName !== undefined) body.operationName = opts.operationName;
+      const init = opts.tags ? { next: { tags: opts.tags } } : {};
+
+      const { parsed, response } = await send("POST", "/api/v1/graphql", params, body, init);
+      const res = parsed as GraphQLResponse | null;
+      if (res?.errors?.length) {
+        throw new PlenaryGraphQLError(response.status, res.errors, res.data ?? null);
+      }
+      if (!response.ok) {
+        throw errorFromResponse(response.status, parsed);
+      }
+      return res?.data as TData;
     },
   };
 }

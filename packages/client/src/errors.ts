@@ -44,6 +44,33 @@ export class PlenaryForbiddenError extends PlenaryError {
   }
 }
 
+/** One error from a GraphQL response's `errors` array. */
+export interface GraphQLErrorItem {
+  message: string;
+  path?: (string | number)[];
+  locations?: { line: number; column: number }[];
+  /** `code` is the server's error code; the REST `vars` sit beside it. */
+  extensions?: { code?: string } & Record<string, unknown>;
+}
+
+/**
+ * A GraphQL response that carried `errors`. `status` is the HTTP status: 400
+ * when the document was refused before it ran, 200 when a root field failed
+ * beside others that resolved, in which case `data` holds the rest.
+ */
+export class PlenaryGraphQLError extends PlenaryError {
+  readonly errors: GraphQLErrorItem[];
+  readonly data: unknown;
+
+  constructor(status: number, errors: GraphQLErrorItem[], data: unknown) {
+    const { code = "graphql_execution_failed", ...vars } = errors[0]?.extensions ?? {};
+    super(status, code, Object.keys(vars).length ? vars : undefined);
+    this.name = "PlenaryGraphQLError";
+    this.errors = errors;
+    this.data = data;
+  }
+}
+
 /** Builds the right error subclass from a failed response's status and body. */
 export function errorFromResponse(status: number, body: unknown): PlenaryError {
   const parsed = body as ServerErrorBody | null;
