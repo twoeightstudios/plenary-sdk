@@ -41,8 +41,15 @@ The packages resolve each other through their built `dist/` output, so a package
 Every package carries the same version, and pnpm turns the `workspace:*` links into exact
 pins on publish, so they must always move together.
 
+Releases run from GitHub: **Actions → Release → Run workflow**, then pick bugfix, minor, or
+major. The workflow bumps every package, tests, pushes a `Release vX.Y.Z` commit and tag,
+publishes to npm through trusted publishing (with provenance), and creates the GitHub Release.
+If publishing fails, "Re-run failed jobs" retries it without bumping again.
+
+To release by hand instead:
+
 ```sh
-make sdk-version-bump          # asks bugfix / minor / major, writes it to every package.json
+make sdk-version-bump          # asks bugfix / minor / major (or BUMP=minor), writes every package.json
 make sdk-publish DRY_RUN=1     # install, typecheck, test, build, and show what would ship
 make sdk-publish               # the same, then publish every package (needs `npm login`)
 ```

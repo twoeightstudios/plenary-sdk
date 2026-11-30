@@ -10,7 +10,8 @@ build:
 # apart, asks whether this is a bugfix, minor, or major bump, and writes the new
 # version to every package.json. Their `workspace:*` links need no touching;
 # sdk-publish resolves them at publish time. Committing and publishing remain
-# deliberate follow-up steps.
+# deliberate follow-up steps. BUMP=bugfix|minor|major skips the question
+# (the release workflow uses this).
 SDK_PACKAGES = core client react next nuxt cli
 SDK_MANIFESTS = $(foreach p,$(SDK_PACKAGES),packages/$(p)/package.json)
 sdk-version-bump:
@@ -26,7 +27,8 @@ sdk-version-bump:
 	done; \
 	IFS=. read -r major minor patch <<< "$$current"; \
 	echo "Current SDK version: $$current"; \
-	read -r -p "Bump kind — bugfix, minor, or major? " kind; \
+	kind="$(BUMP)"; \
+	[[ -n "$$kind" ]] || read -r -p "Bump kind — bugfix, minor, or major? " kind; \
 	case "$$kind" in \
 		bugfix|b|patch|p) new="$$major.$$minor.$$((patch+1))";; \
 		minor|mi|n)       new="$$major.$$((minor+1)).0";; \
