@@ -5,7 +5,8 @@ is made of, the component/prop/slot registration contract, the style panel and
 theme types, and the postMessage protocol that connects a site's live preview
 to the Plenary console.
 
-Types only, zero runtime dependencies. You normally don't install this
+Types plus a small pure runtime (the style compiler, origin matching), with zero
+dependencies. You normally don't install this
 directly — it comes in as a dependency of `@plenary/client` and
 `@plenary/react` — but it's the package to import from when you need the
 underlying types:

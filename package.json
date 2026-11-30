@@ -5,8 +5,8 @@
   "description": "Plenary JS SDK monorepo — content client, DOM renderer, and preview bridge.",
   "scripts": {
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm build && pnpm -r test",
+    "typecheck": "pnpm build && pnpm -r typecheck",
     "clean": "pnpm -r exec rm -rf dist"
   },
   "devDependencies": {
