@@ -106,8 +106,9 @@ export interface GeoNear {
 }
 
 /**
- * The mailing address of an `address` field value, as the geocoding provider
- * matched it. Only `formatted` is always present.
+ * The mailing address of an `address` field value: as the geocoding provider
+ * matched it, or as it was written when the provider could not locate it.
+ * Only `formatted` is always present.
  */
 export interface GeoAddress {
   formatted: string;
@@ -121,13 +122,15 @@ export interface GeoAddress {
 }
 
 /**
- * An `address` field value as read: the matched address and the point the
- * geocoding provider found for it. To write one, send `{ address: "<text>" }`
- * for the server to look up during the save.
+ * An `address` field value as read. `lat` and `lng` are present together,
+ * when the geocoding provider located the address, and absent otherwise
+ * (only on a field that does not require a verified address). To write one,
+ * send `{ address: "<text>" }` or `{ address: { line1, city, … } }` for the
+ * server to look up during the save.
  */
 export interface GeoPoint {
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
   address: GeoAddress;
 }
 
