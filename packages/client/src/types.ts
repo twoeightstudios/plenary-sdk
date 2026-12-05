@@ -92,7 +92,7 @@ export interface WhereCondition {
   /** `path` only: the folder and everything beneath it (`/blog` matches `/blog/campaigns`). */
   $under?: string;
   /**
-   * `geo_point` fields only: entries whose point lies within the circle. Results
+   * `address` fields only: entries whose point lies within the circle. Results
    * come back nearest first unless a `sort` is given, each with its `distance`.
    */
   $near?: GeoNear;
@@ -106,7 +106,7 @@ export interface GeoNear {
 }
 
 /**
- * The mailing address a `geo_point` was found from, as the geocoding provider
+ * The mailing address of an `address` field value, as the geocoding provider
  * matched it. Only `formatted` is always present.
  */
 export interface GeoAddress {
@@ -121,14 +121,14 @@ export interface GeoAddress {
 }
 
 /**
- * A `geo_point` field value as read. `address` is present when the value was
- * entered as an address. To write one, send `{ lat, lng }`, or
- * `{ address: "<text>" }` for the server to look up during the save.
+ * An `address` field value as read: the matched address and the point the
+ * geocoding provider found for it. To write one, send `{ address: "<text>" }`
+ * for the server to look up during the save.
  */
 export interface GeoPoint {
   lat: number;
   lng: number;
-  address?: GeoAddress;
+  address: GeoAddress;
 }
 
 /**
@@ -199,6 +199,10 @@ export type PublicFormFieldType =
   | "email"
   | "url"
   | "phone"
+  | "color"
+  | "state_province"
+  | "country"
+  | "postal_code"
   | "select"
   | "multi_select"
   | "tags"
