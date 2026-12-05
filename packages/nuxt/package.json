@@ -1,6 +1,6 @@
 {
   "name": "@plenary/nuxt",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Plenary Nuxt integration: a module and server handler that turn entry webhooks into Nitro cache purges.",
   "repository": {
     "type": "git",
