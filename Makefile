@@ -14,7 +14,7 @@ build:
 # (the release workflow uses this).
 SDK_PACKAGES = core client react next nuxt cli
 SDK_MANIFESTS = $(foreach p,$(SDK_PACKAGES),packages/$(p)/package.json)
-sdk-version-bump:
+version-bump:
 	@current=$$(perl -ne 'if (/^  "version": "(.*)",$$/) { print $$1; exit }' packages/core/package.json); \
 	if [[ ! "$$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$$ ]]; then \
 		echo "could not parse version from packages/core/package.json (got '$$current')"; exit 1; \
@@ -52,7 +52,7 @@ sdk-version-bump:
 # an NPM_TOKEN in ~/.npmrc) first, and a clean tree on main — pnpm refuses
 # otherwise. Run sdk-version-bump first.
 #   make sdk-publish DRY_RUN=1   # build, test, and show what would ship
-sdk-publish:
+publish:
 	@test -n "$(DRY_RUN)" || (pnpm whoami >/dev/null 2>&1) || \
 		(echo "not logged in to npm — run 'npm login' (or set NPM_TOKEN in ~/.npmrc) first" && exit 1)
 	pnpm install --frozen-lockfile
