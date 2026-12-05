@@ -56,7 +56,7 @@ export default createRevalidateHandler({
 
 A mapped model replaces the default URL; compose with `entryUrl` from
 `@plenary/client` to keep it. Unmapped slugless entries (singletons) revalidate nothing. The
-`events` option narrows which entry events fire (default: all five —
+`events` option narrows which entry events fire (default: every entry event the webhook delivers —
 revalidation is idempotent, so over-firing beats a stale page). The console's
 **Test** button gets a dry run: a 200 reporting the paths it would have
 purged.

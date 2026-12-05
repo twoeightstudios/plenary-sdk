@@ -47,6 +47,13 @@ describe("buildListParams — where", () => {
     expect(p.has("where:path")).toBe(false);
   });
 
+  it("sends $near as lat,lng,radius", () => {
+    const p = buildListParams(base, {
+      where: { "data.location": { $near: { lat: 39.7392, lng: -104.9903, radius: 25000 } } },
+    });
+    expect(p.get("where:data.location.$near")).toBe("39.7392,-104.9903,25000");
+  });
+
   it("treats a bare value as $eq (server assumes it)", () => {
     const p = buildListParams(base, { where: { "data.status": "featured" } });
     expect(p.get("where:data.status")).toBe("featured");

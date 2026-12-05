@@ -57,6 +57,11 @@ export interface Entry<TData = Record<string, unknown>> {
    * this key.
    */
   draft?: EntryDraft | null;
+  /**
+   * Metres from the point a `$near` query named to this entry's point. Present
+   * only on the results of such a query.
+   */
+  distance?: number;
 }
 
 /** The pending changes on a published entry: the content a publish would make live. */
@@ -86,6 +91,44 @@ export interface WhereCondition {
   $is_null?: boolean;
   /** `path` only: the folder and everything beneath it (`/blog` matches `/blog/campaigns`). */
   $under?: string;
+  /**
+   * `geo_point` fields only: entries whose point lies within the circle. Results
+   * come back nearest first unless a `sort` is given, each with its `distance`.
+   */
+  $near?: GeoNear;
+}
+
+/** A circle on the globe: a centre in decimal degrees and a radius in metres. */
+export interface GeoNear {
+  lat: number;
+  lng: number;
+  radius: number;
+}
+
+/**
+ * The mailing address a `geo_point` was found from, as the geocoding provider
+ * matched it. Only `formatted` is always present.
+ */
+export interface GeoAddress {
+  formatted: string;
+  line1?: string;
+  line2?: string;
+  city?: string;
+  region?: string;
+  postal_code?: string;
+  /** ISO 3166-1 alpha-2. */
+  country?: string;
+}
+
+/**
+ * A `geo_point` field value as read. `address` is present when the value was
+ * entered as an address. To write one, send `{ lat, lng }`, or
+ * `{ address: "<text>" }` for the server to look up during the save.
+ */
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+  address?: GeoAddress;
 }
 
 /**
@@ -219,7 +262,9 @@ export interface MediaVariant {
 
 /**
  * A media item's detail, from `GET /api/v1/media/{media_id}`. URLs are
- * installation-relative paths (e.g. `/media/{id}/original.png`).
+ * installation-relative paths (e.g. `/media/{id}/original.png`). Anything
+ * that is not an image is delivered under its uploaded file name instead
+ * (`/media/{id}/Q3%20Report.pdf`), so use `original_url` as given.
  */
 export interface MediaDetail {
   media_id: string;

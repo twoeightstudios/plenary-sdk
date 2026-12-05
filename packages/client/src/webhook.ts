@@ -6,13 +6,17 @@
  * call sites.
  */
 
-/** The five entry lifecycle events a content-model webhook can subscribe to. */
+/** The seven entry events a content-model webhook can subscribe to. The two
+ * `entry.draft_*` events report a published entry's pending changes, which
+ * only a site rendering drafts (an `include_drafts` key) can see. */
 export type EntryWebhookEvent =
   | "entry.created"
   | "entry.updated"
   | "entry.published"
   | "entry.unpublished"
-  | "entry.deleted";
+  | "entry.deleted"
+  | "entry.draft_saved"
+  | "entry.draft_discarded";
 
 export const ENTRY_WEBHOOK_EVENTS: readonly EntryWebhookEvent[] = [
   "entry.created",
@@ -20,6 +24,8 @@ export const ENTRY_WEBHOOK_EVENTS: readonly EntryWebhookEvent[] = [
   "entry.published",
   "entry.unpublished",
   "entry.deleted",
+  "entry.draft_saved",
+  "entry.draft_discarded",
 ];
 
 /** The event carried by the console's Test button. The body is otherwise an
@@ -67,10 +73,11 @@ export interface EntryWebhookPayload<TData = Record<string, unknown>> {
   entry: WebhookEntryRef;
   actor: WebhookActor;
   /** Paths that differ from the previous revision. Always present; empty for
-   * `entry.created` and `entry.deleted`. */
+   * `entry.created`, `entry.deleted` and `entry.draft_discarded`. */
   changed: string[];
   revision_id?: string;
-  /** Field values per the webhook's field selection; absent for "no field data". */
+  /** Field values per the webhook's field selection; absent for "no field data".
+   * For `entry.draft_saved` these are the pending draft's values, not the live ones. */
   data?: TData;
 }
 
@@ -204,8 +211,9 @@ export interface RevalidateOptions extends ParseWebhookOptions {
   /** Builds the default URL for unmapped models. Defaults to joining the
    * entry's folder `path` and `slug`; return `null` to skip. */
   entryUrl?: (payload: EntryWebhookPayload) => string | null | undefined;
-  /** Entry events that trigger revalidation. Default: all five — revalidation
-   * is idempotent and cheap, so over-firing beats a stale page. */
+  /** Entry events that trigger revalidation. Default: every entry event the
+   * webhook delivers — revalidation is idempotent and cheap, so over-firing
+   * beats a stale page. */
   events?: EntryWebhookEvent[];
 }
 

@@ -1,6 +1,7 @@
 import type {
   Where,
   WhereCondition,
+  GeoNear,
   FilterTree,
   Sort,
   Hydrate,
@@ -22,6 +23,7 @@ const OPERATORS = new Set([
   "$ilike",
   "$is_null",
   "$under",
+  "$near",
 ]);
 
 /** A value is a condition when it's a plain object whose keys are all operators. */
@@ -37,6 +39,10 @@ function encodeOperatorValue(op: string, value: unknown): string {
   }
   if (op === "$is_null") {
     return String(Boolean(value));
+  }
+  if (op === "$near") {
+    const { lat, lng, radius } = value as GeoNear;
+    return `${lat},${lng},${radius}`;
   }
   return String(value);
 }
